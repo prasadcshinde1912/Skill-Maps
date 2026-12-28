@@ -56,7 +56,7 @@ test("live OpenFreeMap, camera, location and responsive controls",async({page})=
   await expect(page.locator(".messages")).not.toContainText("Loading map",{timeout:25000});
   await expect(page.locator(".messages")).not.toContainText("Reload");
   await page.screenshot({path:"test-results/mobile.png"});
-  await page.getByRole("textbox").fill("18.5204, 73.8567");
+  await page.getByRole("combobox").fill("18.5204, 73.8567");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Selected point")).toBeVisible();
   await page.evaluate(()=>{

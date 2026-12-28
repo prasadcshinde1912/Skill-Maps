@@ -1,0 +1,354 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { openBudget } from "../src/map/budget.ts";
+import { navigate } from "../src/map/navigation.ts";
+
+const origin = "http://localhost:3000";
+const search = { action: "search", text: "Pune" };
+const from = [73.85, 18.52],
+  to = [73.88, 18.53];
+const route = { action: "route", mode: "walk", from, to };
+const geometry = { type: "MultiLineString", coordinates: [[from, to]] };
+const reserve = () => () => {};
+function run(body, transport, options = {}) {
+  const req = new Request(origin + "/api/navigation", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { host: "localhost:3000", origin, "content-type": "application/json", ...options.headers },
+  });
+  return navigate(
+    req,
+    options.key ?? "test",
+    options.reserve ?? reserve,
+    transport ??
+      (() => {
+        throw Error();
+      }),
+  );
+}
+test("validated gateway refuses invalid input before admission", async () => {
+  let count = 0;
+  for (const body of [
+    { ...search, text: "a" },
+    { ...search, text: "a".repeat(3000) },
+    { ...route, from: to },
+    { ...route, to: [30, 89] },
+    { ...route, mode: "bus" },
+    { ...search, url: origin },
+  ]) {
+    assert.equal(
+      (
+        await run(body, null, {
+          reserve: () => {
+            count++;
+          },
+        })
+      ).status,
+      400,
+    );
+  }
+  assert.equal(count, 0);
+  assert.equal((await run(search, null, { headers: { origin: "https://other.test" } })).status, 403);
+  assert.equal((await run(search, null, { key: "" })).status, 503);
+  assert.equal((await run(search, null, { reserve: () => null })).status, 429);
+});
+test("autocomplete and forward search bias India without filtering or forwarding raw fields", async () => {
+  for (const action of ["autocomplete", "search"]) {
+    let url;
+    const response = await run({ ...search, action }, (u) => {
+      url = u;
+      return Response.json({
+        results: [{ formatted: "Pune", lat: 18.52, lon: 73.85, unexpected: "private" }],
+      });
+    });
+    assert.equal(url.pathname, "/v1/geocode/" + action);
+    assert.equal(url.searchParams.get("bias"), "proximity:73.8567,18.5204|countrycode:in");
+    assert.equal(url.searchParams.has("filter"), false);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await response.json(), { results: [{ name: "Pune", point: from, address: "" }] });
+  }
+});
+test("metric routes use lat,lon inputs and preserve GeoJSON order for all modes", async () => {
+  for (const mode of ["drive", "bicycle", "walk"]) {
+    let url, charged;
+    const response = await run(
+      { ...route, mode },
+      (u) => {
+        url = u;
+        return Response.json({
+          features: [{ geometry, properties: { mode, time: 120, distance: 730, distance_units: "meters" } }],
+        });
+      },
+      {
+        reserve: () => (meters) => {
+          charged = meters;
+        },
+      },
+    );
+    assert.equal(url.searchParams.get("waypoints"), "18.52,73.85|18.53,73.88");
+    assert.equal(url.searchParams.get("mode"), mode);
+    assert.equal(charged, 730);
+    assert.deepEqual(await response.json(), { geometry, time: 120, distance: 730 });
+  }
+});
+test("missing, malformed and failed routes never produce estimates or raw errors", async () => {
+  for (const [data, status] of [
+    [{ features: [] }, 404],
+    [{ features: [{ geometry, properties: { mode: "walk", time: 20 } }] }, 502],
+    [{ features: [{ properties: { mode: "walk", distance: 100, time: 10 } }] }, 502],
+    [{}, 502],
+  ]) {
+    const response = await run(route, () => Response.json(data));
+    assert.equal(response.status, status);
+    assert.doesNotMatch(await response.text(), /distance|geometry|time/);
+  }
+  const response = await run(route, () => new Response("private", { status: 429 }));
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), {});
+});
+test("two connections share rolling burst and daily credit reservations across restarts", () => {
+  const dir = mkdtempSync(tmpdir() + "/skillmap-");
+  const path = dir + "/test.db";
+  const a = openBudget(path),
+    b = openBudget(path);
+  try {
+    const settle = a.reserve(true, 0);
+    settle(1500000);
+    for (let i = 0; i < 3; i++) assert.ok(b.reserve(false, 0));
+    assert.equal(a.reserve(true, 999), null);
+    for (let i = 1; i <= 23; i++) assert.ok(b.reserve(true, i * 1000));
+    assert.equal(a.reserve(true, 24000), null);
+    for (let i = 1; i <= 93; i++) assert.ok(a.reserve(false, 24000 + i * 1000));
+  } finally {
+    a.close();
+    b.close();
+  }
+  const c = openBudget(path);
+  try {
+    assert.equal(c.reserve(false, 200000), null);
+    assert.ok(c.reserve(false, 86400000));
+  } finally {
+    c.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+// Synthetic provider fixtures. No fixture coordinates are used by the application.
+function place(name, city = "Pune", extra = {}) {
+  return {
+    name,
+    city,
+    formatted: name + ", " + city,
+    lat: 18.52,
+    lon: 73.85,
+    rank: { confidence: 0, match_type: "full_match" },
+    ...extra,
+  };
+}
+async function lookup(text, results, action = "autocomplete") {
+  const response = await run({ text, action }, () => Response.json({ results }));
+  assert.equal(response.status, 200);
+  return (await response.json()).results;
+}
+test("distinctive tokens beat shared institute words, including after shortening", async () => {
+  const text = "Cusrow Wadia Institute of Technology Pune";
+  const wrong = place("K.E. Society Rajarambapu Institute of Technology", "Pimpri-Chinchwad", {
+    rank: { confidence: 1, match_type: "full_match" },
+  });
+  assert.deepEqual(await lookup(text, [wrong]), []);
+  const requests = [];
+  let reserved = 0;
+  const response = await run(
+    { text, action: "search" },
+    (url) => {
+      requests.push(url.searchParams.get("text"));
+      return Response.json({
+        results:
+          requests.length === 1 ? [] : [place("Wadia College"), place("Bai Jerbai Wadia Library"), wrong],
+      });
+    },
+    {
+      reserve: () => {
+        reserved++;
+        return () => {};
+      },
+    },
+  );
+  assert.deepEqual(requests, [text, "cusrow wadia pune"]);
+  assert.equal(reserved, 2);
+  assert.deepEqual(await response.json(), { results: [] });
+});
+test("college typo ranks the campus above libraries, hospitals, flyovers and duplicates", async () => {
+  const campus = place("Wadia College", "Pune", {
+    formatted: "Wadia College, 19, Bund Garden Road, Pune - 411001, MH, India",
+    address_line2: "Pune",
+  });
+  for (const action of ["search", "autocomplete"]) {
+    const results = await lookup(
+      "Wadia collage Pune",
+      [
+        place("Bai Jerbai Wadia Library"),
+        place("N. M. Wadia Hospital"),
+        place("Wadia College Flyover"),
+        place("NOWROSJEE WADIA COLLEGE"),
+        campus,
+        { ...campus, lat: 18.5201 },
+      ],
+      action,
+    );
+    assert.deepEqual(results, [
+      {
+        name: "Wadia College",
+        address: "19, Bund Garden Road, Pune - 411001, MH, India",
+        point: from,
+        approximate: true,
+      },
+    ]);
+  }
+});
+test("street numbers, postcodes and locations cannot be substituted by a near match", async () => {
+  const correct = place("Sherlock Holmes Museum", "London", {
+    address_line1: "221B Baker Street",
+    formatted: "221B Baker Street, London, NW1 6XE, United Kingdom",
+    housenumber: "221B",
+    street: "Baker Street",
+  });
+  const matches = await lookup("221B Baker St London", [
+    place("221A Baker Street", "London"),
+    place("221B Baker Street", "Sydney"),
+    correct,
+  ]);
+  assert.deepEqual(matches, [{ name: "Sherlock Holmes Museum", address: correct.formatted, point: from }]);
+  assert.deepEqual(await lookup("411001", [place("411002")]), []);
+  assert.deepEqual(
+    await lookup("77 Lake Road Delhi", [
+      place("Lake Road", "Delhi", { formatted: "Lake Road, Sector 77, Delhi" }),
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    await lookup("Baker Street London", [place("Coffee Shop", "London", { street: "Baker Street" })]),
+    [],
+  );
+});
+test("worldwide spelling, spacing, punctuation, scripts, prefixes and transpositions", async () => {
+  for (const [query, name, city] of [
+    ["Shaniwar Wada Pune", "Shaniwarwada", "Pune"],
+    ["São Paulo", "Sao Paulo", "Sao Paulo"],
+    ["東京駅", "東京駅", "東京"],
+    ["पुणे", "पुणे", "पुणे"],
+    ["King’s Cross, London", "King's Cross", "London"],
+    ["Eiffle Tower Paris", "Eiffel Tower", "Paris"],
+    ["Brandenburg Ga", "Brandenburg Gate", "Berlin"],
+    ["Opera House Syd", "Opera House", "Sydney"],
+    ["Grand Central Ter", "Grand Central Terminal", "New York"],
+  ]) {
+    const matches = await lookup(query, [place("Central Library", "Pune"), place(name, city)]);
+    assert.equal(matches.length, 1, query);
+    assert.equal(matches[0].name, name);
+  }
+});
+test("unrelated facilities and incidental address words do not establish identity", async () => {
+  for (const [query, wrong] of [
+    ["Mercury Institute of Technology Mumbai", place("Venus Institute of Technology", "Mumbai")],
+    ["Shaniwar Wada Pune", place("Nana Wada", "Pune", { address_line2: "Shaniwar Peth, Pune" })],
+    ["Royal Hospital Delhi", place("Royal Library", "Delhi")],
+    ["Pacific School Sydney", place("School Road", "Sydney")],
+    ["East Park Boston", place("West Park", "Boston")],
+    ["Unknown Palace Jaipur", place("Jaipur", "Jaipur")],
+    ["Eiffel Tower Paris", place("Eiffel Tower", "Las Vegas")],
+  ])
+    assert.deepEqual(await lookup(query, [wrong]), [], query);
+});
+test("provider confidence and address match type break ties, preserve distant branches", async () => {
+  const results = await lookup("Atlas Books", [
+    place("Atlas Books", "Rome", { lon: 12, rank: { confidence: 0.3, match_type: "full_match" } }),
+    place("Atlas Books", "Paris", {
+      lon: 2,
+      rank: { confidence: 1, match_type: "match_by_city_or_disrict" },
+    }),
+    place("Atlas Books", "Berlin", { lon: 13, rank: { confidence: 1, match_type: "full_match" } }),
+  ]);
+  assert.deepEqual(
+    results.map((p) => p.address),
+    ["Berlin", "Rome", "Paris"],
+  );
+});
+test("only explicit search retries once, still requires original terms and marks approximate", async () => {
+  const text = "Orchard Museum Vienna";
+  for (const action of ["autocomplete", "search"]) {
+    let calls = 0;
+    const response = await run({ text, action }, () =>
+      Response.json({ results: ++calls === 1 ? [] : [place("Orchard Museum", "Vienna")] }),
+    );
+    assert.equal(calls, action === "search" ? 2 : 1);
+    const { results } = await response.json();
+    if (action === "search") assert.equal(results[0].approximate, true);
+    else assert.deepEqual(results, []);
+  }
+  let calls = 0;
+  const response = await run({ action: "search", text }, () => Response.json({ results: [] }), {
+    reserve: () => (++calls === 1 ? () => {} : null),
+  });
+  assert.equal(response.status, 429);
+  assert.equal(calls, 2);
+});
+test("an exact landmark beats hotels and names padded with a city", async () => {
+  const matches = await lookup("Eiffel Tower Paris", [
+    place("Paris Eiffel Tower", "Paris"),
+    place("Novotel Paris Centre Eiffel Tower", "Paris"),
+    place("Eiffel Tower", "Paris"),
+  ]);
+  assert.equal(matches[0].name, "Eiffel Tower");
+  assert.ok(!matches.some((p) => p.name.includes("Novotel")));
+});
+test("wrong city in a street, generic words and invalid coordinates cannot validate a place", async () => {
+  const wrong = place("Oak Museum", "London", {
+    street: "Oxford Road",
+    address_line2: "Oxford Road, London",
+  });
+  assert.deepEqual(await lookup("Oak Museum Oxford", [wrong]), []);
+  assert.deepEqual(
+    await lookup("Pioneer Institute Delhi", [
+      place("Institute", "Delhi", { address_line2: "Pioneer Road, Delhi" }),
+    ]),
+    [],
+  );
+  assert.deepEqual(await lookup("Atlas Books", [place("Atlas Books", "Berlin", { lat: 95 })]), []);
+});
+test("exact search and provider failures never spend a fallback credit", async () => {
+  for (const status of [200, 429, 500]) {
+    let calls = 0;
+    const response = await run({ action: "search", text: "River Park Boston" }, () => {
+      calls++;
+      return Response.json({ results: [place("River Park", "Boston")] }, { status });
+    });
+    assert.equal(calls, 1);
+    assert.equal(response.status, status === 500 ? 502 : status);
+  }
+});
+test("cancelling after the first response prevents fallback admission", async () => {
+  const controller = new AbortController();
+  const req = new Request(origin + "/api/navigation", {
+    method: "POST",
+    signal: controller.signal,
+    headers: { host: "localhost:3000", origin, "content-type": "application/json" },
+    body: JSON.stringify({ action: "search", text: "River Park Boston" }),
+  });
+  let calls = 0;
+  await navigate(
+    req,
+    "test",
+    () => {
+      calls++;
+      return () => {};
+    },
+    () => {
+      controller.abort();
+      return Response.json({ results: [] });
+    },
+  );
+  assert.equal(calls, 1);
+});

@@ -1,10 +1,12 @@
 # SkillMap
 
-**Development preview — not a production deployment.** Map exploration and account foundations are implemented; hosted admission tests, named-place search, routing, saved places and ecosystem integration remain in progress.
+**Development preview — not a production deployment.** Map exploration, optional place search, directions and account foundations are implemented locally. Hosted verification remains open.
 
 [Developer portfolio](https://prasadshinde.pages.dev/) · [SkillMeet beta](https://skillmeet.prasadcshinde1912.workers.dev/)
 
 Standalone 2D map viewer for the SkillSwaps ecosystem. Opens on Pune, India by default. Explore with touch, mouse, trackpad or the focused map's arrow and +/- keys. Select a point by tapping, clicking, selecting the center readout or entering **latitude, longitude**. The logo returns to the starting region. Locate me requests one device fix after confirmation. Dismiss the result to remove the marker.
+
+With [Geoapify configured](docs/architecture.md#named-places-and-directions), type a name or address, select a suggestion with the arrow keys and Enter, or submit to search. Use Directions to select two endpoints by search, coordinates or map clicks. Search text and routing endpoints go to Geoapify.
 
 Open **Sign in** (person icon on smaller screens) for optional independent Better Auth accounts. [Account setup](docs/accounts.md) explains credentials, migrations and live checks. The public map works without them.
 
@@ -41,8 +43,8 @@ npx --no-install playwright install chromium --only-shell
 npm run smoke
 ```
 
-Targets current WebGL 2 browsers on Linux, Windows, macOS, Android and iOS/iPadOS. See [tested coverage](DEVELOPMENT_STATUS.md). On a phone use a trusted HTTPS development origin on a controlled network; plain LAN HTTP generally cannot request location. Full screen depends on browser support. Network required. No PWA installation, offline maps, background tracking, named-place search or directions yet.
+Targets current WebGL 2 browsers on Linux, Windows, macOS, Android and iOS/iPadOS. See [tested coverage](DEVELOPMENT_STATUS.md). On a phone use a trusted HTTPS development origin on a controlled network; plain LAN HTTP generally cannot request location. Full screen depends on browser support. Network required. No PWA installation, offline maps, background tracking or saved places yet.
 
-Local authentication tests use PostgreSQL compiled to WebAssembly, real Better Auth operations and an in-memory email sink. They don't access your configured database. The account browser tests expect an unconfigured instance. Geoapify and SkillSwaps remain inactive. [Provider setup and decisions](docs/architecture.md) lists their sources.
+Local authentication tests use PostgreSQL compiled to WebAssembly, real Better Auth operations and an in-memory email sink. They don't access your configured database. Browser tests expect accounts and Geoapify to be unconfigured. They load live OpenFreeMap tiles and mock successful navigation. SkillSwaps remains inactive. [Provider setup and decisions](docs/architecture.md) lists their sources.
 
 MIT application license. [Third-party terms](docs/attribution.md) apply separately. See [security](SECURITY.md) and [contributing](CONTRIBUTING.md).

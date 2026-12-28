@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Crosshair, LocateFixed, MapPin, MapPinned, Maximize, Minus, Minimize, Moon, Plus, Search, Sun, X } from "lucide-react";
-import { appName, coordinates, initial, type Point } from "./config";
+import { Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
+import { appName, initial, type Point } from "./config";
 import { locate } from "./location";
+import Navigation,{type Controls} from "./Navigation";
 import Account from "../auth/Account";
 import type { createMap } from "./engine";
 
@@ -20,20 +21,18 @@ export default function Explorer() {
   const engine = useRef<ReturnType<typeof createMap>|null>(null);
   const pendingView=useRef<{zoom:number;bearing:number}|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const nav=useRef<Controls>(null);
   const needle = useRef<SVGSVGElement>(null);
   const [dark,setDark] = useState(false);
   const [center,setCenter] = useState(initial);
-  const [selected,setSelected] = useState<Point|null>(null);
+
   const [status,setStatus] = useState("Loading map…");
   const [notice,setNotice] = useState("");
   const [full,setFull] = useState<boolean|null>(null);
   const [busy,setBusy] = useState(false);
 
-  function select(point:Point|null, focus=false) {
+  function clear() {
     engine.current?.clearPosition();
-    engine.current?.pin(point,focus);
-    setSelected(point);
     setNotice("");
   }
 
@@ -50,7 +49,7 @@ export default function Explorer() {
       if(disposed || !host.current) return;
       fullscreen();
       engine.current=createMap(host.current,false,{
-        move:setCenter, status:setStatus, select,
+        move:setCenter, status:setStatus, select:p=>nav.current?.pick(p),
         rotate:angle=>{if(needle.current) needle.current.style.transform=`rotate(${angle}deg)`},
       });
       if(pendingView.current) engine.current.map.jumpTo(pendingView.current);
@@ -72,7 +71,8 @@ export default function Explorer() {
   async function findMe() {
     dialog.current?.close();
     setBusy(true);
-    select(null);
+    nav.current?.reset();
+    clear();
     try {
       const {coords}=await locate();
       if(Math.abs(coords.latitude)>85.051129) throw new Error("Outside this map’s latitude range.");
@@ -85,23 +85,10 @@ export default function Explorer() {
 
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
-    <header className="surface bar flex items-center">
-      <button className="brand flex items-center" aria-label={`${appName} · Return to starting region`} title="Return to starting region" onClick={()=>{
-        select(null);
-        engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
-      }}><MapPinned size={27} strokeWidth={2.3}/><span>{appName}</span></button>
-      <form className="flex flex-1 items-center min-w-0" onSubmit={event=>{
-        event.preventDefault();
-        const point=coordinates(input.current?.value || "");
-        if(!point) return setNotice("Enter latitude, longitude (±85.051129°, ±180°). Example: 18.5204, 73.8567");
-        select(point,true);
-        input.current?.blur();
-      }}>
-        <Search size={19} className="muted shrink-0"/>
-        <input ref={input} aria-label="Latitude, longitude" placeholder="Go to coordinates" autoComplete="off" maxLength={45} className="flex-1 min-w-0" />
-        <button aria-label="Go to coordinates" className="go grid place-items-center"><ArrowRight size={21}/></button>
-      </form>
-    </header>
+    <Navigation ref={nav} engine={engine} clear={clear} home={()=>{
+      clear();
+      engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
+    }}/>
     <div className="appearance flex gap-3">
       <Account camera={()=>{
         const map=engine.current?.map;
@@ -127,17 +114,17 @@ export default function Explorer() {
         <Tool label="Zoom out" action={()=>engine.current?.map.zoomOut()}><Minus/></Tool></div>
       <div className="surface"><Tool label="Locate me" accent action={()=>{if(!busy)dialog.current?.showModal()}}><LocateFixed/></Tool></div>
     </div>
-    <button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>select(center)}>
+    <button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>nav.current?.pick(center)}>
       <Crosshair size={16}/>{format(center)}
     </button>
     <section className="messages grid gap-2" aria-live="polite">
       {status && <div className="surface message">{status}{status!=="Loading map…"&&<button onClick={()=>window.location.reload()}>Reload</button>}</div>}
-      {(notice||busy||selected) && <div className="surface message">
-        {busy?"Finding your location…":notice|| (selected && <><MapPin size={22}/><div><strong>Selected point</strong><br/>{format(selected)}</div></>)}
-        {!busy && <Tool label="Dismiss" action={()=>select(null)}><X/></Tool>}
+      {(notice||busy) && <div className="surface message">
+        {busy?"Finding your location…":notice}
+        {!busy && <Tool label="Dismiss" action={clear}><X/></Tool>}
       </div>}
     </section>
-    <footer><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></footer>
+    <footer><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> <span>· Powered by <a href="https://www.geoapify.com/">Geoapify</a></span></footer>
     <dialog ref={dialog} aria-labelledby="location-title">
       <LocateFixed size={30}/><h2 id="location-title">Use your location?</h2>
       <p>Show your position and accuracy once. The map starts at a preset region. Your position stays in this tab; OpenFreeMap receives tile requests for the area you view.</p>

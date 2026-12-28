@@ -18,7 +18,7 @@ for (const path of files) {
   const text=readFileSync(path,"utf8");
   if(text.split("\n").some(line=>secret.test(line))||/(^|\/)(\.env|\.dev\.vars)(?!\.example$)(\.|$)/.test(path) ||
     (path.startsWith("src/") && !text.includes('import "server-only"') && /process\.env\.(?!NEXT_PUBLIC_|NODE_ENV)\w+/.test(text)) ||
-    (path.startsWith(bundle) && /\b(?:BETTER_AUTH_SECRET|DATABASE_URL_UNPOOLED|DATABASE_URL|RESEND_API_KEY|GOOGLE_CLIENT_SECRET)\b/.test(text))) {
+    (path.startsWith(bundle) && /\b(?:BETTER_AUTH_SECRET|DATABASE_URL_UNPOOLED|DATABASE_URL|GEOAPIFY_API_KEY|RESEND_API_KEY|GOOGLE_CLIENT_SECRET)\b/.test(text))) {
     failed=true;
     console.error("Review possible exposure:",path);
   }

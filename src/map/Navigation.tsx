@@ -1,0 +1,477 @@
+import { useState, useEffect, useRef, useImperativeHandle, type Ref, type RefObject } from "react";
+import { ArrowDownUp, Bike, Car, Footprints, MapPin, MapPinned, Milestone, Search, X } from "lucide-react";
+import { gsap } from "gsap";
+import { coordinates, appName, type Point } from "./config";
+import type { Place, Route, Mode } from "./navigation";
+import type { createMap } from "./engine";
+
+const modes = [
+  ["drive", "Drive", Car],
+  ["walk", "Walk", Footprints],
+  ["bicycle", "Cycle", Bike],
+] as const;
+const format = ([x, y]: Point) => y.toFixed(5) + ", " + x.toFixed(5);
+function summary({ time, distance }: Route) {
+  const minutes = Math.round(time / 60);
+  const hours = Math.floor(minutes / 60);
+  const duration =
+    minutes < 1
+      ? "<1 min"
+      : hours === 0
+        ? minutes + " min"
+        : hours + " hr" + (minutes % 60 ? " " + (minutes % 60) + " min" : "");
+  return (
+    duration + " · " + (distance < 1000 ? Math.round(distance) + " m" : (distance / 1000).toFixed(1) + " km")
+  );
+}
+async function request<T>(body: object, signal: AbortSignal): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch("/api/navigation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+      credentials: "omit",
+    });
+  } catch {
+    throw new Error("Check your connection and try again.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error("Service unavailable. Try again later.");
+  if (!response.ok) {
+    if (data.error === "unconfigured")
+      throw new Error("Geoapify isn’t configured. You can still use coordinates.");
+    if (response.status === 429) throw new Error("Request limit reached. Try again later.");
+    if (data.error === "missing") throw new Error("No route found. Try another mode.");
+    throw new Error("Service unavailable. Try again later.");
+  }
+  return data;
+}
+type Field = "from" | "to";
+export type Controls = { pick: (point: Point) => void; reset: () => void };
+export default function Navigation({
+  ref,
+  engine,
+  clear,
+  home,
+}: {
+  ref: Ref<Controls>;
+  engine: RefObject<ReturnType<typeof createMap> | null>;
+  clear: () => void;
+  home: () => void;
+}) {
+  const [planning, plan] = useState(false);
+  const [from, start] = useState<Place | null>(null);
+  const [to, end] = useState<Place | null>(null);
+  const [mode, travel] = useState<Mode>("drive");
+  const [field, focus] = useState<Field>("to");
+  const [text, type] = useState("");
+  const [results, list] = useState<Place[]>([]);
+  const [active, highlight] = useState(-1);
+  const [feedback, say] = useState("");
+  const [route, setRoute] = useState<Route | null>(null);
+  const [failure, fail] = useState("");
+  const [retry, again] = useState(0);
+  const pending = useRef<AbortController | null>(null);
+  const frame = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const panel = useRef<HTMLDivElement>(null);
+  const inputs = useRef<Record<Field, HTMLInputElement | null>>({ from: null, to: null });
+  const selected = field === "to" ? to : from;
+  function cancel() {
+    clearTimeout(timer.current);
+    pending.current?.abort();
+    list([]);
+    highlight(-1);
+    say("");
+  }
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      clearTimeout(timer.current);
+      pending.current?.abort();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!panel.current || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const tween = gsap.fromTo(
+      panel.current,
+      { opacity: 0, y: -6 },
+      { opacity: 1, y: 0, duration: 0.2, ease: "power2.out", clearProps: "opacity,transform" },
+    );
+    return () => {
+      tween.kill();
+    };
+  }, [planning, to, route, results.length]);
+  useEffect(() => {
+    if (!planning || !from || !to) return;
+    if (String(from.point) === String(to.point)) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const delay = setTimeout(() => {
+      request<Route>({ action: "route", mode, from: from.point, to: to.point }, signal)
+        .then((data) => {
+          if (!signal.aborted) setRoute(data);
+        })
+        .catch((error) => {
+          if (!signal.aborted) fail(error.message);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(delay);
+      controller.abort();
+    };
+  }, [planning, from, to, mode, retry]);
+  useEffect(() => {
+    engine.current?.route(route);
+  }, [engine, route]);
+  function invalidate() {
+    setRoute(null);
+    fail("");
+  }
+  function reset() {
+    cancelAnimationFrame(frame.current);
+    cancel();
+    invalidate();
+    plan(false);
+    start(null);
+    end(null);
+    type("");
+    focus("to");
+    engine.current?.origin(null);
+    engine.current?.pin(null);
+  }
+  function choose(place: Place, fly = true) {
+    cancel();
+    clear();
+    invalidate();
+    type("");
+    inputs.current[field]?.blur();
+    const origin = planning && field === "from";
+    if (origin) {
+      start(place);
+      engine.current?.origin(place.point);
+      if (!to) focus("to");
+    } else {
+      end(place);
+      engine.current?.pin(place.point, false);
+      if (planning && !from) focus("from");
+    }
+    if (fly && (!planning || !(origin ? to : from)))
+      engine.current?.map.flyTo({ center: place.point, zoom: 15, duration: 850 });
+  }
+  function pick(point: Point, fly = false) {
+    choose({ name: "Selected point", address: format(point), point }, fly);
+  }
+  useImperativeHandle(ref, () => ({ pick, reset }));
+  async function search(value: string, submit = false) {
+    cancel();
+    const query = value.trim();
+    const point = coordinates(query);
+    if (point) {
+      if (submit) pick(point, true);
+      return;
+    }
+    if (/^[+\d.,\s-]+$/.test(query) && query.includes(",")) {
+      if (submit) say("Enter latitude, longitude within map bounds.");
+      return;
+    }
+    if (query.length < 3) {
+      if (submit) say("Enter at least 3 characters.");
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    say("Searching…");
+    try {
+      const data = await request<{ results: Place[] }>(
+        { action: submit ? "search" : "autocomplete", text: query },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      list(data.results);
+      say(data.results.length ? "" : "No matching place found. Try a more specific name, street or city.");
+    } catch (error) {
+      if (!controller.signal.aborted) say((error as Error).message);
+    }
+  }
+  function edit(id: Field, value: string) {
+    cancel();
+    focus(id);
+    type(value);
+    invalidate();
+    if (id === "from") {
+      start(null);
+      engine.current?.origin(null);
+    } else {
+      end(null);
+      engine.current?.pin(null);
+    }
+    if (value.trim().length >= 3) timer.current = setTimeout(() => search(value), 450);
+  }
+  function input(id: Field) {
+    const place = id === "from" ? from : to;
+    const label = planning
+      ? id === "from"
+        ? "Starting point"
+        : "Destination"
+      : "Search places, addresses or coordinates";
+    const open = field === id && results.length > 0;
+    return (
+      <div className={"entry " + (planning && id === field ? "current" : "")}>
+        {planning && <i className={id} />}
+        <input
+          ref={(el) => {
+            inputs.current[id] = el;
+          }}
+          aria-label={label}
+          enterKeyHint="search"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={open ? "places" : undefined}
+          aria-activedescendant={open && active >= 0 ? "place-" + active : undefined}
+          value={
+            place ? (place.name === "Selected point" ? place.address : place.name) : field === id ? text : ""
+          }
+          title={place?.address}
+          autoComplete="off"
+          maxLength={160}
+          placeholder={planning ? label : "Search places"}
+          onFocus={(e) => {
+            if (field !== id) {
+              cancel();
+              type("");
+              focus(id);
+            }
+            e.target.select();
+          }}
+          onChange={(e) => edit(id, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") {
+              cancel();
+              e.currentTarget.blur();
+            }
+            if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              e.preventDefault();
+              const index =
+                e.key === "ArrowDown"
+                  ? (active + 1) % results.length
+                  : active <= 0
+                    ? results.length - 1
+                    : active - 1;
+              highlight(index);
+              document.getElementById("place-" + index)?.scrollIntoView({ block: "nearest" });
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (open && active >= 0) choose(results[active]);
+              else if (!place) void search(text, true);
+            }
+          }}
+        />
+        {(place || (field === id && text)) && (
+          <button
+            aria-label={"Clear " + label}
+            onClick={() => {
+              edit(id, "");
+              inputs.current[id]?.focus();
+            }}
+          >
+            <X size={18} />
+          </button>
+        )}
+      </div>
+    );
+  }
+  function directions() {
+    cancel();
+    type("");
+    plan(true);
+    focus("from");
+    frame.current = requestAnimationFrame(() => inputs.current.from?.focus());
+  }
+  const suggestions = results.length > 0 || feedback;
+  return (
+    <>
+      <header className="surface bar flex items-center">
+        <button
+          className="brand flex items-center"
+          aria-label={appName + " · Return to starting region"}
+          onClick={() => {
+            reset();
+            home();
+          }}
+        >
+          <MapPinned size={27} />
+          <span>{appName}</span>
+        </button>
+        {planning ? (
+          <>
+            <div className="travel">
+              {modes.map(([id, name, Icon]) => (
+                <button
+                  key={id}
+                  aria-label={name}
+                  title={name}
+                  aria-pressed={mode === id}
+                  onClick={() => {
+                    if (mode !== id) {
+                      invalidate();
+                      travel(id);
+                    }
+                  }}
+                >
+                  <Icon size={20} />
+                  {name}
+                </button>
+              ))}
+            </div>
+            <button
+              className="tool"
+              aria-label="Close directions"
+              onClick={() => {
+                reset();
+                clear();
+              }}
+            >
+              <X />
+            </button>
+          </>
+        ) : (
+          <>
+            {input("to")}
+            <button
+              aria-label="Search"
+              className="tool"
+              onClick={() => {
+                if (selected) engine.current?.map.flyTo({ center: selected.point, zoom: 15 });
+                else {
+                  inputs.current.to?.focus();
+                  void search(text, true);
+                }
+              }}
+            >
+              <Search />
+            </button>
+            <button
+              aria-label="Directions"
+              title="Directions"
+              className="go grid place-items-center"
+              onClick={directions}
+            >
+              <Milestone />
+            </button>
+          </>
+        )}
+      </header>
+      {(planning || to || suggestions) && (
+        <div ref={panel} className="surface planner">
+          {planning && (
+            <div className="stops">
+              <div>
+                {input("from")}
+                {input("to")}
+              </div>
+              <button
+                className="tool"
+                aria-label="Swap locations"
+                onClick={() => {
+                  cancel();
+                  invalidate();
+                  type("");
+                  start(to);
+                  end(from);
+                  engine.current?.origin(to?.point ?? null);
+                  engine.current?.pin(from?.point ?? null);
+                  focus(field === "from" ? "to" : "from");
+                }}
+              >
+                <ArrowDownUp />
+              </button>
+            </div>
+          )}
+          {results.length > 0 && (
+            <ul role="listbox" id="places" aria-label="Places">
+              {results.map((place, index) => (
+                <li
+                  role="option"
+                  aria-selected={active === index}
+                  id={"place-" + index}
+                  key={index}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choose(place)}
+                >
+                  <MapPin size={20} />
+                  <div>
+                    <strong>{place.name}</strong>
+                    <small>
+                      {place.approximate && <b>Approximate match · </b>}
+                      {place.address}
+                    </small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div role="status">
+            {results.length > 0 && (
+              <span className="sr-only">
+                {results.length} places found. Use arrow keys and Enter to select.
+              </span>
+            )}
+            {feedback && <p>{feedback}</p>}
+            {!planning && to && (
+              <div className="place-info">
+                <div>
+                  <strong>{to.name}</strong>
+                  <small>
+                    {to.approximate && <b>Approximate match · </b>}
+                    {to.address}
+                  </small>
+                </div>
+                <button className="accent" onClick={directions}>
+                  Directions
+                </button>
+                <button aria-label="Dismiss" onClick={reset}>
+                  <X size={18} />
+                </button>
+              </div>
+            )}
+            {planning && !suggestions && (
+              <p>
+                {!from || !to ? (
+                  "Search or tap the map to set " + (field === "from" ? "your start." : "your destination.")
+                ) : String(from.point) === String(to.point) ? (
+                  "Choose two different points."
+                ) : failure ? (
+                  <>
+                    {failure}{" "}
+                    <button
+                      onClick={() => {
+                        fail("");
+                        again(retry + 1);
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </>
+                ) : route ? (
+                  <>
+                    <strong>{summary(route)}</strong> ·{" "}
+                    {mode === "drive" ? "Driving" : mode === "walk" ? "Walking" : "Cycling"} estimate
+                  </>
+                ) : (
+                  "Finding route…"
+                )}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,6 +1,6 @@
 # Optional account setup
 
-The original authentication schema has been exercised on development Neon. **The limiter migration, grants and controlled hosted tests await approval.** Until installed, protected actions on this revision fail closed. Leave private values unset for guest use. Never give an agent credentials. Use an isolated development project and test recipients. Restart the server after settings change.
+The original authentication schema has been exercised on development Neon. **The existing hosted development instance already has the limiter migration and grants. Controlled hosted tests await approval.** Until installed, protected actions on this revision fail closed. Leave private values unset for guest use. Never give an agent credentials. Use an isolated development project and test recipients. Restart the server after settings change.
 
 ## Compatibility and deployment boundaries
 
@@ -65,6 +65,8 @@ Primary key and range constraint cap live rows at **393,226** including ten serv
 Cost estimate: one extra pool checkout/query and network round trip per protected request, one or two rows locked for SQL execution only. Hot endpoints serialize and can pressure the four-client pool. Cold Neon wake-up may dominate authentication latency. Writes, rejected probes and frequent cleanup use compute and can prevent scale-to-zero. Measure warm/cold p50/p95, lock waits, transaction duration, queue depth and storage on the approved test branch. No hosted performance estimate from WebAssembly. Future OpenNext requires verification of Node crypto, `pg`/TLS, request lifetime, pool scope, post-response mail and hashing limits; no Workers compatibility claim.
 
 ## Hosted checkpoint — approval required
+
+Steps 1 and 2 describe provisioning a fresh branch only. Do not rerun migration or grants on the existing hosted instance. See the [current checkpoint](../DEVELOPMENT_STATUS.md).
 
 1. Confirm a backed-up, isolated **development** branch, distinct runtime/owner roles, public schema and owner migration journal containing only `0000_auth` (created_at `1798205457905`). Verify `public.auth_budget` is absent. Review both migration files; Drizzle applies **all** pending migrations. Stop on any mismatch. In Bash with tracing off, after approval:
 

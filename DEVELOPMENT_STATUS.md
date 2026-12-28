@@ -1,6 +1,42 @@
-# SkillMap checkpoint — 2026-12-25
+# SkillMap checkpoint — 2026-12-28
 
-Milestones 1 and 2 approved. **Milestone 3 remains open.** Shared PostgreSQL admission is implemented locally; [hosted migration, grants and controlled verification](docs/accounts.md#hosted-checkpoint--approval-required) await explicit approval.
+## Named-place search and directions — local review
+
+Built on `bd772d9`. The existing MapLibre canvas now supports keyboard and touch place selection, addresses, local coordinate entry, pins, camera movement, two editable stops, swapping and walk/cycle/drive summaries. The route source and two line layers are reused and restored after style changes. The 1.5 render ratio and two zoom levels remain capped, with a 96-tile cache setting. GSAP panel motion respects reduced motion. No saved places, expert discovery or SkillSwaps work.
+
+[Setup and limits](docs/architecture.md#named-places-and-directions) cover the server-only Geoapify gateway and persistent single-host quota. Initial automated browser tests used mocked successful provider responses; a later controlled local check used the newly configured free-tier Geoapify project key (see below). The real unconfigured path leaves coordinates and the basemap available. No hosted data, grants, credentials or provider settings changed. The hosted auth-budget migration already exists. **Do not reapply it.**
+
+**Local checks** — Node 22.23.5, 2 GiB heap setting, sequential typecheck, lint and tests. 19 passed, native PostgreSQL concurrency skipped because local initdb was missing. Mocked gateway checks include query bias, coordinate ordering, modes, missing geometry, upstream errors, input rejection and shared ledger limits across connections and restarts. No physical-device memory measurement.
+
+Production build and source/browser secret pattern scan passed. All seven production preview tests passed with one Chromium worker, private settings masked, live OpenFreeMap and mocked navigation successes. Reviewed desktop and mobile screenshots including route restoration in dark mode and the narrow attribution layout. Account dialog, keyboard selection, stale searches, mode changes, swap and unavailable routes were exercised. The preview was stopped.
+
+**Live Geoapify checkpoint (December 28)** — All five server gateway checks returned HTTP 200: Shaniwar Wada in Pune, Eiffel Tower in Paris autocomplete, and walking, cycling and driving routes between two public Pune coordinates. Each route returned a nonempty MultiLineString, distance and duration. A separate live Chromium desktop flow selected a place, chose an origin and rendered a real route summary with two markers, one map canvas and zero page errors; the summary remained visible at 375px viewport width. The local server used masked hosted auth/mail settings and was stopped afterward. No hosted database changes or key values recorded.
+
+### Search relevance follow-up
+
+Live comparison of the previous provider ordering and the production loopback endpoint. Both modes returned HTTP 200 on the five final queries. Counts reflect this provider sample. Ordering lists place names, including repeated names.
+
+| Query | Mode | Before | After |
+|---|---|---|---|
+| Cusrow Wadia Institute of Technology Pune | Search | Empty | Empty after one shorter lookup |
+| Same | Autocomplete | K.E. SOCIETY rajarambapu institute of technology (Pimpri-Chinchwad) | Empty |
+| Wadia collage Pune | Search | Bai Jerbai Wadia Library, N. M. Wadia Hospital, Wadia College, N Wadia Arts Building, N WADIA Science Building, N Wadia Arts Building | Wadia College (approximate) |
+| Same | Autocomplete | Bai Jerbai Wadia Library, N. M. Wadia Hospital, Nm Wadia Institute Of Cardiology, Wadia College Flyover, NOWROSJEE WADIA COLLEGE, Wadia College | Wadia College (approximate) |
+| Shaniwar Wada Pune | Search | Shaniwarwada, Shaniwar Wada | Shaniwar Wada |
+| Same | Autocomplete | Shaniwarwada, Shaniwarwada, Shaniwar Wada, Nana Wada | Shaniwar Wada, Shaniwarwada |
+| Eiffel Tower Paris | Search | Eiffel Tower | Eiffel Tower |
+| Same | Autocomplete | Eiffel Tower, Eiffel Tower, Paris Eiffel Tower, Novotel Paris Centre Eiffel Tower, Canopy by Hilton Paris Eiffel Tower | Eiffel Tower, Paris Eiffel Tower |
+| 221B Baker Street London | Search | 221B Baker Street | Sherlock Holmes Museum, 221B Baker Street, London, NW1 6XE, United Kingdom |
+| Same | Autocomplete | 221B Baker Street | 221B Baker Street |
+
+The Wadia College result has 19, Bund Garden Road, Pune - 411001, MH, India in both modes. Geoapify reports Dhole Patil Rd in search and Somwar Peth in autocomplete. No verified CWIT building was returned. No alias or replacement coordinates were added. No-match guidance, spelling tolerance, address evidence, duplicate suppression and fallback limits are covered by [local tests](tests/navigation.mjs) and [browser regressions](tests/navigation.spec.mjs). Typecheck, lint, production build and browser bundle pattern scan passed. 30 tests passed, one native database test skipped (no initdb), eight Chromium checks passed using one worker. Preview stopped.
+
+**Remaining verification**
+1. Test more street addresses, provider availability errors and dashboard credit usage. Compare distances and times across more routes and destinations without recording sensitive URLs.
+2. Check real mobile keyboards and touch, non-Chromium engines, cancellation under network loss and physical device memory. Review outbound URL redaction, trusted ingress and shared quota storage before any multi-host deployment.
+3. Hosted authentication remains separate and approval-gated. Confirm bounded server timeout, then test cross-process admission, persistence, contention, recovery and two-session reset revocation on an isolated branch. No hosted tests were run for this milestone.
+
+## Prior account and map checkpoints
 
 ## December 28 readiness checkpoint
 
@@ -19,9 +55,9 @@ Milestones 1 and 2 approved. **Milestone 3 remains open.** Shared PostgreSQL adm
 
 **Previously reported manual development checks:** Neon connectivity, original authentication schema migration, separate migration and restricted runtime roles, Google OAuth, email/password signup, real Resend verification delivery, email verification, password login, session persistence and logout, recovery, old-password rejection and reset-token replay rejection succeeded. An earlier reset left unexpected sessions; the cause remains unknown. A controlled credential-account retest went from two active sessions to zero, followed by reported successful new-password login. Better Auth 1.7.32 package inspection confirmed transactional session deletion with `revokeSessionsOnPasswordReset`; cookie caching remains disabled. No extra session deletion was added.
 
-**Otherwise unverified / deployment blockers:** hosted least-privilege roles, distributed rate limits, reverse proxy and CSP hardening, reliable post-response mail execution, concurrent database tests and Cloudflare/OpenNext runtime. See [security](SECURITY.md). No RLS claim. No known blocking guest-map defect. The account dialog checks configuration on opening; flags do not prove connectivity.
+**Otherwise unverified / deployment blockers:** ongoing hosted role verification, distributed rate limits, reverse proxy and CSP hardening, reliable post-response mail execution, concurrent database tests and Cloudflare/OpenNext runtime. See [security](SECURITY.md). No RLS claim. No known blocking guest-map defect. The account dialog checks configuration on opening; flags do not prove connectivity.
 
-**Next:** only after approval, apply `0001_auth_budget` on an isolated development branch, verify restricted access, and test independent processes, persistence, cooldowns, contention and authentication. Milestones 4–9, account deletion, federation and provider linking are not implemented.
+**Pending account work** includes controlled hosted verification, account deletion, federation and provider linking.
 
 ## Milestones 1–2 — retained baseline
 
@@ -38,4 +74,4 @@ Milestones 1 and 2 approved. **Milestone 3 remains open.** Shared PostgreSQL adm
 
 **Known limitations and security:** ESLint 9 is deprecated; the React lint plugin currently declares support through 9. Revisit when compatible. Static CSP permits inline scripts; evaluate nonces before authenticated pages. Pattern scans are limited. No live tracking, offline support or service guarantees. No known blocking map defect from the tested scenarios.
 
-**Deferred map features:** named-place search, routing, saved places, marketplace and installable PWA. Public map use requires no keys.
+**Deferred map features:** saved places, marketplace and installable PWA. Public map use requires no keys.

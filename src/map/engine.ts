@@ -1,4 +1,5 @@
-import { Map, Marker, ScaleControl, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
+import type {Route} from "./navigation";
+import { LngLatBounds, type GeoJSONSource, Map, Marker, ScaleControl, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import { initial, styles, renderPixelRatio, tileCacheZoomLevels, type Point } from "./config";
 
 export function flat(_: unknown, style: StyleSpecification): StyleSpecification {
@@ -35,13 +36,29 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
   const map = new Map({
     container, center:initial, zoom:12.5, maxZoom:20, maxPitch:0, touchPitch:false,
     pitchWithRotate:false, rollEnabled:false, style:dark ? styles.dark : styles.standard,
-    pixelRatio:renderPixelRatio(window.devicePixelRatio), maxTileCacheZoomLevels:tileCacheZoomLevels,
+    pixelRatio:renderPixelRatio(window.devicePixelRatio), maxTileCacheSize:96, maxTileCacheZoomLevels:tileCacheZoomLevels,
     transformStyle:dark ? night : flat, attributionControl:false,
   });
   map.addControl(new ScaleControl({maxWidth:96}),"bottom-left");
   const observer = new ResizeObserver(()=>map.resize());
   observer.observe(container);
   const selection = new Marker({color:"#2455ed"});
+  const start = new Marker({color:"#07856f"});
+  let route:Route|null=null;
+  let ready=false;
+  function draw(){
+    if(!ready) return;
+    const id="skillmap-route";
+    const source=map.getSource<GeoJSONSource>(id);
+    if(!route && !source) return;
+    const data=route?.geometry ?? {type:"FeatureCollection" as const,features:[]};
+    if(source){source.setData(data);return}
+    map.addSource(id,{type:"geojson",data});
+    for(const [name,color,width] of [["edge","#ffffff",9],["path","#2854ea",5]] as const){
+      map.addLayer({id:id+name,type:"line",source:id,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":color,"line-width":width}});
+    }
+  }
+  map.on("style.load",()=>{ready=true;draw()});
   const dot = document.createElement("div");
   dot.className = "position";
   dot.setAttribute("aria-label","Device location");
@@ -74,6 +91,7 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
     events.status("Loading map…");
     clearTimeout(styleTimer);
     styleTimer=setTimeout(()=>events.status("Map loading timed out."),25000);
+    ready=false;
     map.setStyle(next ? styles.dark : styles.standard,{diff:false, transformStyle:next ? night : flat});
   }
   let timer: ReturnType<typeof setTimeout>;
@@ -89,6 +107,24 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
   return {
     map,
     style,
+    origin(point:Point|null){
+      if(point) start.setLngLat(point).addTo(map);
+      else start.remove();
+    },
+    route(next:Route|null){
+      route=next;
+      draw();
+      if(!next)return;
+      const bounds=new LngLatBounds();
+      for(const line of next.geometry.coordinates) for(const p of line) bounds.extend(p);
+      const panel=container.parentElement?.querySelector(".planner")?.getBoundingClientRect();
+      const wide=container.clientWidth>(panel?.right??440)+200;
+      const padding={
+        top:wide?100:Math.min((panel?.bottom??250)+48,container.clientHeight-125),
+        bottom:86,right:82,left:wide?(panel?.right??440)+40:40
+      };
+      map.fitBounds(bounds,{padding,maxZoom:16,duration:850});
+    },
     clearPosition() {
       fix=undefined;
       device.remove();
@@ -109,6 +145,7 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
       clearTimeout(timer);
       clearTimeout(styleTimer);
       observer.disconnect();
+      start.remove();
       selection.remove();
       device.remove();
       map.remove();
