@@ -176,3 +176,14 @@ footer span {white-space:nowrap}
 .planner .review {position:relative;padding-right:46px}
 .planner .review button:last-child {position:absolute;top:4px;right:8px}
 .planner .review small+small {margin-top:6px;color:inherit}
+
+.map-dock {position:absolute;z-index:3;left:var(--left);bottom:var(--bottom);display:flex;align-items:center;gap:9px}
+.map-dock .readout {position:static}
+.near-trigger {height:44px;display:flex;align-items:center;gap:7px;padding:0 15px;font-size:14px;font-weight:650;color:var(--blue)}
+@media(max-width:420px){
+ .near-trigger {width:44px;justify-content:center;padding:0}
+ .near-trigger span {display:none}
+}
+@media(max-width:355px){
+ .map-dock .readout {font-size:11px;padding:0 7px;gap:4px}
+}

@@ -176,3 +176,134 @@ for (const width of [1280, 375])
     await expect(page.getByRole("dialog")).toContainText("Geoapify");
     await expect(page.locator("canvas")).toHaveCount(1);
   });
+
+for (const width of [1280, 375])
+  test(
+    "nearby explicit search, pin, actions, one-shot location and cancellation " + width,
+    async ({ page, context }) => {
+      test.setTimeout(60000);
+      await page.setViewportSize({ width, height: 760 });
+      await context.grantPermissions(["geolocation"]);
+      await context.setGeolocation({ longitude: 73.8553, latitude: 18.5195, accuracy: 25 });
+      const requests = [];
+      const place = {
+        name: "Sample Library",
+        point: [73.854, 18.521],
+        address: "Example Street, Pune",
+        distance: 220,
+      };
+      await page.route("**/api/navigation", async (r) => {
+        const q = r.request().postDataJSON();
+        requests.push(q);
+        if (q.radius === 5000) await new Promise((resolve) => setTimeout(resolve, 800));
+        if (q.radius === 2000) return r.fulfill({ status: 429, json: {} });
+        return r.fulfill({ json: { results: q.radius === 500 ? [] : [place] } });
+      });
+      await page.goto(base);
+      await expect(page.locator(".messages")).toBeEmpty({ timeout: 25000 });
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const trigger = button("Nearby places"),
+        search = button("Search nearby");
+      await trigger.tap();
+      const dialog = page.getByRole("dialog");
+      const radius = dialog.getByLabel("Radius"),
+        source = dialog.getByLabel("Search around");
+      await expect(source.locator('option[value="pin"]')).toBeDisabled();
+      await button("Libraries").tap();
+      await radius.selectOption("500");
+      expect(requests).toHaveLength(0);
+      await search.tap();
+      await expect(dialog).toContainText("No named places");
+      expect(requests[0]).toEqual({
+        action: "nearby",
+        category: "Libraries",
+        center: [expect.closeTo(73.8567, 4), expect.closeTo(18.5204, 4)],
+        radius: 500,
+      });
+      await radius.selectOption("2000");
+      await search.tap();
+      await expect(dialog).toContainText("Request limit reached");
+      await radius.selectOption("5000");
+      await search.tap();
+      await expect.poll(() => requests.length).toBe(3);
+      await button("Cancel search").tap();
+      await page.waitForTimeout(900);
+      await expect(dialog).toContainText("Search cancelled");
+      await expect(dialog).not.toContainText(place.name);
+      await radius.selectOption("1000");
+      await search.tap();
+      await expect(dialog).toContainText("220 m");
+      await expect(dialog).toContainText(place.address);
+      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+      await page.screenshot({ path: "test-results/nearby-" + width + ".png" });
+      await button("Show Sample Library on map").tap();
+      await expect(page.locator(".place-info")).toContainText(place.name);
+      await expect(page.locator(".maplibregl-marker")).toHaveCount(1);
+      await button("Zoom in").click();
+      await trigger.click();
+      await source.selectOption("pin");
+      expect(requests.length).toBe(4);
+      await search.click();
+      await button("Directions to Sample Library").click();
+      expect(requests.at(-1).center).toEqual(place.point);
+      await expect(page.getByLabel("Destination", { exact: true })).toHaveValue(place.name);
+      await button("Close directions").click();
+      await trigger.tap();
+      await source.selectOption("device");
+      await expect(dialog).toContainText("Geoapify");
+      expect(requests.length).toBe(5);
+      await button("Use location and search").tap();
+      await expect(dialog).toContainText("±25 m");
+      expect(requests.at(-1).center).toEqual([73.8553, 18.5195]);
+      await button("Save Sample Library to Favorites").tap();
+      await expect(dialog).toContainText("Accounts aren’t configured");
+      await page.keyboard.press("Escape");
+      await trigger.click();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      expect(requests.length).toBe(6);
+      await expect(page.locator("canvas")).toHaveCount(1);
+    },
+  );
+test("nearby unconfigured and denied location do not invent results", async ({ page }) => {
+  await page.goto(base);
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await page.getByLabel("Nearby places", { exact: true }).click();
+  await page.getByRole("button", { name: "Search nearby" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Geoapify isn’t configured");
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (_, fail) => fail({ code: 1 });
+  });
+  await page.getByLabel("Search around").selectOption("device");
+  await page.getByText("Use location and search").click();
+  await expect(page.getByRole("dialog")).toContainText("Location blocked");
+});
+
+test("nearby discards a late location fix after cancellation", async ({ page }) => {
+  let sent = 0;
+  await page.route("**/api/navigation", (route) => {
+    sent++;
+    return route.fulfill({ json: { results: [] } });
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(base);
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (success) => {
+      window.finishLocation = () =>
+        success({ timestamp: Date.now(), coords: { longitude: 73.85, latitude: 18.52, accuracy: 5 } });
+    };
+  });
+  await page.getByRole("button", { name: "Nearby places" }).tap();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".near-grid button")).toHaveCount(10);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  await page.screenshot({ path: "test-results/nearby-categories.png" });
+  await dialog.getByLabel("Search around").selectOption("device");
+  await dialog.getByText("Use location and search").tap();
+  await dialog.getByText("Cancel search").tap();
+  await page.evaluate(() => window.finishLocation());
+  await expect(dialog).toContainText("Search cancelled");
+  await page.waitForTimeout(250);
+  expect(sent).toBe(0);
+});

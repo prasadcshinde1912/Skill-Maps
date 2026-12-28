@@ -1,3 +1,5 @@
+import { categories, radii } from "./nearbyOptions.ts";
+import { nearbyResults, providerCategories } from "./places.ts";
 import { addressPlan } from "./address.ts";
 import { digipinInput } from "./digipin.ts";
 import { candidates, rankPlaces, shorterQuery } from "./relevance.ts";
@@ -23,6 +25,12 @@ export type Route = {
 
 const point = z.tuple([z.number().min(-180).max(180), z.number().min(-85.051129).max(85.051129)]);
 const input = z.union([
+  z.strictObject({
+    action: z.literal("nearby"),
+    center: point,
+    radius: z.literal(radii),
+    category: z.enum(categories),
+  }),
   z.strictObject({
     action: z.enum(["search", "autocomplete"]),
     text: z
@@ -138,10 +146,21 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
   if (!parsed.success) return reply({}, 400);
   const query = parsed.data;
   const routing = query.action === "route";
-  const plan = routing ? null : addressPlan(query.text);
+  const plan = "text" in query ? addressPlan(query.text) : null;
 
-  const url = new URL("https://api.geoapify.com/v1/" + (routing ? "routing" : "geocode/" + query.action));
-  if (routing) {
+  const path =
+    query.action === "nearby" ? "v2/places" : routing ? "v1/routing" : "v1/geocode/" + query.action;
+  const url = new URL(path, "https://api.geoapify.com/");
+  if (query.action === "nearby") {
+    const coords = query.center.join(",");
+    url.search = new URLSearchParams({
+      categories: providerCategories[query.category],
+      filter: "circle:" + coords + "," + query.radius,
+      bias: "proximity:" + coords,
+      limit: "20",
+      lang: "en",
+    }).toString();
+  } else if (routing) {
     const waypoint = ([lng, lat]: Point) => lat + "," + lng;
     if (waypoint(query.from) === waypoint(query.to)) return reply({}, 400);
     url.search = new URLSearchParams({
@@ -159,7 +178,7 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
       bias: "proximity:73.8567,18.5204|countrycode:in",
     }).toString();
   }
-  if (!routing && digipinInput(query.text)) return reply({}, 400);
+  if ("text" in query && digipinInput(query.text)) return reply({}, 400);
   if (!key?.trim()) return reply({ error: "unconfigured" }, 503);
   url.searchParams.set("apiKey", key.trim());
   try {
@@ -177,8 +196,17 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
         await response.body?.cancel();
         return reply({}, response.status === 429 ? 429 : 502);
       }
-      const data = await readJson(response.body, routing ? 4000000 : 100000);
+      const data = await readJson(
+        response.body,
+        routing ? 4000000 : query.action === "nearby" ? 500000 : 100000,
+      );
+      signal.throwIfAborted();
       return { data, settle };
+    }
+    if (query.action === "nearby") {
+      const result = await lookup();
+      if (result instanceof Response) return result;
+      return reply({ results: nearbyResults(result.data, query.center, query.radius, query.category) });
     }
     if (!routing) {
       if (!plan?.text || plan.text.length > 240 || /^0\d{5}$/.test(plan.text)) return reply({}, 400);

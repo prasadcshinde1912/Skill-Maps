@@ -1,0 +1,213 @@
+dialog.near-panel {
+  --tint: color-mix(in srgb, var(--blue) 9%, var(--panel));
+  margin: auto auto auto var(--left);
+  width: min(454px, calc(100% - var(--left) - var(--right)));
+  max-height: calc(100dvh - var(--top) - var(--bottom));
+  padding: 0;
+  border-radius: 22px;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  box-shadow: 0 12px 50px #14213b38;
+}
+.near-panel::backdrop {
+  background: #0e21432e;
+}
+.near-panel header,
+.near-panel button,
+.near-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.near-panel header {
+  background: var(--panel);
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.near-panel header svg,
+.near-place svg,
+.near-change svg {
+  color: var(--blue);
+  flex: none;
+}
+.near-panel h2 {
+  margin: 0;
+  letter-spacing: -0.5px;
+  font-size: 20px;
+}
+.near-panel button {
+  min-height: 40px;
+  padding: 8px;
+  justify-content: center;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.near-panel header button {
+  margin-left: auto;
+  width: 40px;
+  background: var(--tint);
+}
+.near-body {
+  padding: 16px 20px 20px;
+}
+.near-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30%;
+  gap: 10px;
+}
+.near-controls label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.near-controls select {
+  width: 100%;
+  display: block;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--blue);
+  border-radius: 12px;
+  font-size: 15px;
+  padding: 0 8px;
+  min-height: 44px;
+  margin-top: 5px;
+}
+.near-panel .near-origin,
+.near-status {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.near-panel .near-origin {
+  margin: 10px 0 14px;
+}
+.near-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.near-grid button {
+  flex-direction: column;
+  padding: 11px 0;
+  font-size: 12px;
+  letter-spacing: -0.25px;
+  border: 1px solid var(--line);
+}
+.near-grid button[aria-pressed="true"],
+.near-panel .near-change {
+  color: var(--blue);
+  background: var(--tint);
+  border: 1px solid currentColor;
+}
+.near-panel .near-submit,
+.near-panel .near-change {
+  width: 100%;
+  min-height: 44px;
+}
+.near-panel .near-change {
+  justify-content: start;
+  padding: 8px 12px;
+}
+.near-change svg:last-child {
+  margin-left: auto;
+}
+.near-panel .near-submit {
+  margin-top: 14px;
+}
+.near-status:not(:empty) {
+  padding-top: 16px;
+}
+.near-panel li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 0;
+  margin-top: 12px;
+}
+.near-panel .near-place {
+  align-items: start;
+  text-align: left;
+  padding: 5px 0;
+  width: 100%;
+}
+.near-place span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.near-place strong {
+  font-size: 15px;
+}
+.near-place small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.near-place b {
+  color: var(--blue);
+  font-size: 13px;
+}
+.near-actions {
+  padding-left: 27px;
+  margin-top: 4px;
+}
+.near-actions button {
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 13px;
+  padding: 6px 12px;
+}
+@media (hover: hover) {
+  .near-panel button:not(.accent):hover,
+  .near-trigger:hover {
+    color: var(--blue);
+    background: var(--tint);
+  }
+}
+@media (max-width: 720px) {
+  dialog.near-panel {
+    margin: auto auto var(--bottom);
+    max-height: calc(100dvh - var(--top) - var(--bottom));
+  }
+  .near-body {
+    padding: 12px 14px 16px;
+  }
+  .near-controls select {
+    font-size: 16px;
+    padding: 0 3px;
+  }
+}
+@media (max-width: 435px) {
+  .near-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .near-grid button {
+    flex-direction: row;
+    justify-content: start;
+    font-size: 13px;
+    padding: 8px;
+    gap: 5px;
+  }
+  .near-actions {
+    padding-left: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .near-panel[open] {
+    animation: near-enter 0.18s ease-out;
+  }
+  .near-panel button {
+    transition:
+      background-color 0.14s ease,
+      color 0.14s ease;
+  }
+}
+@keyframes near-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

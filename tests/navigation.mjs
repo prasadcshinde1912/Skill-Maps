@@ -578,3 +578,122 @@ test("unpunctuated and incomplete address queries broaden only on component boun
   assert.equal(digipinInput("39J49LL8T!").point, null);
   assert.equal(digipinInput("39J49LL8T45").point, null);
 });
+
+const nearby = { action: "nearby", category: "Cafés", center: from, radius: 1000 };
+const collection = (features) => Response.json({ type: "FeatureCollection", features });
+function venue(name, coordinates, extra = {}) {
+  return {
+    type: "Feature",
+    geometry: { type: "Point", coordinates },
+    properties: {
+      name,
+      formatted: name + ", Sample Road, Pune",
+      categories: ["catering.cafe.coffee"],
+      raw: "hidden",
+      ...extra,
+    },
+  };
+}
+test("nearby validates strict inputs and configuration before shared quota admission", async () => {
+  let calls = 0;
+  const options = {
+    reserve: () => {
+      calls++;
+      return () => {};
+    },
+  };
+  for (const change of [
+    { category: "catering.cafe" },
+    { category: "__proto__" },
+    { center: [181, 0] },
+    { center: [0, 86] },
+    { center: [1, 2, 3] },
+    { center: ["73", 18] },
+    { radius: 1001 },
+    { radius: "500" },
+    { limit: 21 },
+  ]) {
+    assert.equal((await run({ ...nearby, ...change }, null, options)).status, 400);
+  }
+  assert.equal((await run(nearby, null, { ...options, key: "" })).status, 503);
+  assert.equal(calls, 0);
+  assert.equal((await run(nearby, null, { reserve: () => null })).status, 429);
+});
+test("nearby uses a single capped request, filters invalid features, strips metadata and sorts by distance", async () => {
+  let calls = 0,
+    admitted = 0;
+  const response = await run(
+    nearby,
+    (url, opts) => {
+      calls++;
+      assert.equal(url.pathname, "/v2/places");
+      assert.equal(url.searchParams.get("limit"), "20");
+      assert.equal(url.searchParams.get("categories"), "catering.cafe");
+      assert.equal(url.searchParams.get("filter"), "circle:73.85,18.52,1000");
+      assert.equal(url.searchParams.get("bias"), "proximity:73.85,18.52");
+      assert.equal(opts.cache, "no-store");
+      return collection([
+        venue("Far", [73.85, 18.525], { place_id: "one" }),
+        venue("Near", [73.85, 18.521], { distance: 9999 }),
+        venue("Alias", from, { place_id: "one" }),
+        venue("near", [73.85, 18.52101]),
+        venue("", from),
+        venue("Outside", [73.85, 18.54]),
+        venue("Wrong", from, { categories: ["catering.cafeteria"] }),
+        venue("Bad", [NaN, 0]),
+      ]);
+    },
+    {
+      reserve: (routing) => {
+        assert.equal(routing, false);
+        admitted++;
+        return () => {};
+      },
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.deepEqual(await response.json(), {
+    results: [
+      { name: "Near", point: [73.85, 18.521], address: "Sample Road, Pune", distance: 111 },
+      { name: "Far", point: [73.85, 18.525], address: "Sample Road, Pune", distance: 556 },
+    ],
+  });
+  assert.deepEqual([calls, admitted], [1, 1]);
+});
+test("nearby distinguishes empty, oversized, invalid and rate limited responses", async () => {
+  assert.deepEqual(await (await run(nearby, () => collection([]))).json(), { results: [] });
+  assert.equal((await run(nearby, () => collection(Array(21).fill(venue("Place", from))))).status, 502);
+  assert.equal((await run(nearby, () => Response.json({}))).status, 502);
+  assert.equal((await run(nearby, () => new Response(null, { status: 429 }))).status, 429);
+});
+test("nearby cancellation propagates to provider and prevents pre-aborted reservations", async () => {
+  for (const pre of [true, false]) {
+    const controller = new AbortController();
+    const req = new Request(origin + "/api/navigation", {
+      method: "POST",
+      signal: controller.signal,
+      headers: { host: "localhost:3000", origin, "content-type": "application/json" },
+      body: JSON.stringify(nearby),
+    });
+    let reservations = 0,
+      aborted = false;
+    if (pre) controller.abort();
+    const reply = await navigate(
+      req,
+      "test",
+      () => {
+        reservations++;
+        return () => {};
+      },
+      (_, opts) => {
+        controller.abort();
+        aborted = opts.signal.aborted;
+        return collection([venue("Stale", from)]);
+      },
+    );
+    assert.equal(reply.status, 502);
+    assert.equal(reservations, pre ? 0 : 1);
+    assert.equal(aborted, !pre);
+  }
+});

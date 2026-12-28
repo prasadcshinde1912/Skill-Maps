@@ -1,5 +1,17 @@
 # SkillMap checkpoint — 2026-12-28
 
+## Nearby Places
+
+Built on clean main at `febcf0d`. Open **Nearby** beside the map center readout when live tracking is off. Choose the map center captured on opening, an existing selected destination pin or one-time current location. Select a radius of 500 m, 1 km, 2 km or 5 km and one of colleges, libraries, cafés, restaurants, hospitals, pharmacies, parks, shops, transit or ATMs. Only the Search action starts a request. Choosing a result opens the existing marker. Directions sets the destination and Save opens Favorites for confirmation.
+
+**Privacy and cost.** The [nearby gateway and location lifecycle](docs/architecture.md#nearby-places) use the existing server-only key, same-origin validation and shared credit ledger. Each explicit search requests at most 20 places and reserves one credit. The panel never tracks movement or automatically repeats a search. No discovery history, new dependency, additional map canvas, hosted database operation or deployment.
+
+**Live checks.** Three server-side [Geoapify Places](https://apidocs.geoapify.com/docs/places/) requests within 2 km of a public map center near Shaniwar Wada, Pune, all returned HTTP 200. Of the returned features, 19 of 20 colleges, 17 of 17 libraries and 20 of 20 cafés passed filtering. The nearest eligible entries were Tilak Ayurveda Mahavidyalay (774 m), Siddharth Free Reading Room & Library (184 m) and Captain Coffee. (147 m). These are approximate straight-line distances from the query point. No private addresses or actual device fixes were used.
+
+**Verification.** Lint, typecheck, production build, secret scan including browser assets and git diff whitespace check passed. 44 local tests passed. Native PostgreSQL concurrency skipped without initdb. Mocked tests cover strict request validation, shared budget denial, cancellation, response size and category checks, deduplication, distance ordering and missing data. The production preview passed 21 tests in one Chromium worker. A follow-up run passed two focused checks, one new late-fix cancellation test and an extended signed-in Favorites test with isolated PGlite. Desktop and mobile exercised center, pin and synthetic location searches, empty, denied, unconfigured and quota states, cancellation, keyboard dismissal, map selection, routing handoff and saving. Live OpenFreeMap and existing GPS, DIGIPIN and account regressions passed. The preview was stopped and port 3145 verified closed.
+
+**Limitations.** Geoapify coverage and addresses vary. The panel filters unnamed features and labels missing addresses. A capped result list cannot establish completeness, opening hours or current availability. Only the three categories above were checked live. Browser device-location tests used synthetic fixes. The map displays one selected result at a time.
+
 ## Indian address search and DIGIPIN
 
 Built on `2c3e459`. Search accepts survey, plot, house and unit identifiers, housing societies, landmark relations, localities, village and district terms, city variants and six-digit PINs. Autocomplete remains a single request. Explicit detailed searches can spend at most three shared credits, including the initial lookup. [Address matching and privacy](docs/architecture.md#indian-addresses-and-local-digipin-decoding) describes the confidence threshold, component matching, cancellation and privacy boundaries.

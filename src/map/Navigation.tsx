@@ -76,7 +76,8 @@ export async function request<T>(body: object, signal: AbortSignal): Promise<T> 
 }
 type Field = "from" | "to";
 export type Controls = {
-  openSaved: (place: Favorite, direct: boolean) => void;
+  destination: Place | null;
+  openPlace: (place: Place, direct: boolean, fillStop?: boolean) => void;
   updateSaved: (id: string, place?: Favorite) => void;
   stopLabel: string;
   pick: (point: Point) => void;
@@ -249,8 +250,9 @@ export default function Navigation({
         }
       }
     },
-    openSaved(place, direct) {
-      if (direct && planning) {
+    destination: to,
+    openPlace(place, direct, fillStop = false) {
+      if (fillStop && direct && planning) {
         choose(place);
         return;
       }

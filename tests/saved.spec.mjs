@@ -166,6 +166,25 @@ test("real local session and Favorites handlers across desktop, touch and logout
     await button("Saved places").tap();
     await expect(button("Open Fixture landmark on map")).toBeVisible();
     await button("Close saved places").tap();
+    await page.route("**/api/navigation", (r) =>
+      r.request().postDataJSON().action === "nearby"
+        ? r.fulfill({
+            json: {
+              results: [
+                { name: "Example College", address: "Test Road, Pune", point: [73.851, 18.511], distance: 153 },
+              ],
+            },
+          })
+        : r.fallback(),
+    );
+    await button("Nearby places").tap();
+    await dialog.getByLabel("Search around").selectOption("pin");
+    await button("Search nearby").tap();
+    await button("Save Example College to Favorites").tap();
+    await expect(dialog.getByLabel("Place name")).toHaveValue("Example College");
+    await button("Save favorite").tap();
+    await button("Open Example College on map").tap();
+    await expect(page.locator(".place-info")).toContainText("Test Road, Pune");
     await input.fill("39J49LL8T4");
     await input.press("Enter");
     await button("Use this pin").tap();

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Bookmark, Radar, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
 import Live,{type Trip} from "./Live";
 import { locate } from "./location";
@@ -13,6 +13,7 @@ import type { Favorite } from "../saved/Drawer";
 import { sessionEvent } from "../auth/sessionEvents";
 import type { createMap } from "./engine";
 
+const Nearby=dynamic(()=>import("./Nearby"),{ssr:false});
 const Drawer=dynamic(()=>import("../saved/Drawer"),{ssr:false});
 
 function Tool({label, children, action, accent=false}:{
@@ -37,6 +38,8 @@ export default function Explorer() {
   const account=useRef<()=>void>(null);
   const trigger=useRef<HTMLElement|null>(null);
   const [drawer,setDrawer]=useState<{selection:Place|null;stopLabel:string}|null>(null);
+  const [nearby,setNearby]=useState<{center:Point;pin:Place|null}|null>(null);
+  const closeNearby=useCallback(()=>setNearby(null),[]);
   const privateView=useRef(false);
   const session=useRef<string|null>(null);
   const expiry=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -51,7 +54,7 @@ export default function Explorer() {
   }
   function clearPrivate(){
     clearTimeout(expiry.current);
-    setLive(null);propose(null);dialog.current?.close();
+    setNearby(null);setLive(null);propose(null);dialog.current?.close();
     oneShot.current++;setBusy(false);setNotice("");
     engine.current?.clearPosition();
     session.current=null;
@@ -73,7 +76,7 @@ export default function Explorer() {
   function openFavorite(place:Favorite,direct:boolean){
     closeDrawer();
     privateView.current=true;
-    nav.current?.openSaved(place,direct);
+    nav.current?.openPlace(place,direct,true);
   }
   useEffect(()=>{
     const invalidate=()=>{clearPrivate();setDrawer(null)};
@@ -186,9 +189,19 @@ export default function Explorer() {
         <Tool label="Zoom out" action={()=>engine.current?.map.zoomOut()}><Minus/></Tool></div>
       {!live&&<div className="surface"><Tool label="Locate me" accent action={()=>{if(!busy){propose(null);dialog.current?.showModal()}}}><LocateFixed/></Tool></div>}
     </div>
-    {!live&&<button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>nav.current?.pick(center)}>
+    {!live&&<div className="map-dock">
+    <button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>nav.current?.pick(center)}>
       <Crosshair size={16}/>{format(center)}
-    </button>}
+    </button>
+    <button className="surface near-trigger" aria-haspopup="dialog" aria-label="Nearby places" title="Nearby places" onClick={()=>{
+      if(engine.current)setNearby({center:engine.current.map.getCenter().wrap().toArray(),pin:nav.current?.destination??null});
+      else setNotice("Map unavailable. Wait for the map to load.");
+    }}><Radar size={20}/><span>Nearby</span></button>
+    </div>}
+    {nearby&&<Nearby {...nearby} close={closeNearby} open={(place,action)=>{
+      nav.current?.openPlace(place,action==="directions");
+      if(action==="save")openDrawer(place);
+    }}/>}
     <section className="messages grid gap-2" aria-live="polite">
       {status && <div className="surface message">{status}{status!=="Loading map…"&&<button onClick={()=>window.location.reload()}>Reload</button>}</div>}
       {(notice||busy) && <div className="surface message">
