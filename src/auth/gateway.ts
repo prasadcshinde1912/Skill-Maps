@@ -58,7 +58,7 @@ function oauthReturn(origin:string,source?:Response) {
   return response;
 }
 
-async function readBody(req:Request) {
+export async function readBody(req:Request) {
   if(req.headers.get("content-type")?.split(";")[0]!=="application/json" || !req.body) return null;
   const reader=req.body.getReader();
   const decoder=new TextDecoder();
@@ -71,6 +71,16 @@ async function readBody(req:Request) {
     text+=decoder.decode(value,{stream:true});
   }
   try {return JSON.parse(text+decoder.decode());} catch {return null;}
+}
+
+export async function verifiedSession(service:Service,origin:string,headers:Headers) {
+  const result=await service.handler(new Request(origin+"/api/auth/get-session",{headers}));
+  if(!result.ok) return error(result.status>=500?503:401);
+  const current=await result.json();
+  if(!current?.user?.id || current.session?.userId!==current.user.id ||
+    !(Date.parse(current.session.expiresAt)>Date.now())) return error(401);
+  if(current.user.emailVerified!==true) return error(403);
+  return current as {user:{id:string;name:string;email:string};session:{id:string;expiresAt:string}};
 }
 
 export function gateway(config:Config,service:()=>Service,admit:Limiter,mailAvailable=()=>true) {
@@ -104,12 +114,8 @@ export function gateway(config:Config,service:()=>Service,admit:Limiter,mailAvai
       if(parsed&&!parsed.success) return error(400);
       let identity:string|undefined;
       if(action==="account"||action==="update-user"||action==="revoke-other-sessions") {
-        const result=await service().handler(new Request(base+"get-session",{headers}));
-        if(!result.ok) return error(result.status>=500?503:401);
-        const current=await result.json();
-        if(!current?.user || current.session?.userId!==current.user.id ||
-          !(Date.parse(current.session.expiresAt)>Date.now())) return error(401);
-        if(current.user.emailVerified!==true) return error(403);
+        const current=await verifiedSession(service(),origin,headers);
+        if(current instanceof Response) return current;
         if(action==="account") {
           const {name,email}=current.user;
           return reply({name,email,expiresAt:current.session.expiresAt});

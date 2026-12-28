@@ -1,12 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
+import { Bookmark, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
 import { locate } from "./location";
 import Navigation,{type Controls} from "./Navigation";
 import Account from "../auth/Account";
+import dynamic from "next/dynamic";
+import type { Place } from "./navigation";
+import type { Favorite } from "../saved/Drawer";
+import { sessionEvent } from "../auth/sessionEvents";
 import type { createMap } from "./engine";
+
+const Drawer=dynamic(()=>import("../saved/Drawer"),{ssr:false});
 
 function Tool({label, children, action, accent=false}:{
   label:string; children:ReactNode; action:()=>void; accent?:boolean;
@@ -22,6 +28,54 @@ export default function Explorer() {
   const pendingView=useRef<{zoom:number;bearing:number}|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const nav=useRef<Controls>(null);
+  const account=useRef<()=>void>(null);
+  const trigger=useRef<HTMLElement|null>(null);
+  const [drawer,setDrawer]=useState<{selection:Place|null;stopLabel:string}|null>(null);
+  const privateView=useRef(false);
+  const session=useRef<string|null>(null);
+  const expiry=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+
+  function openDrawer(selection:Place|null){
+    trigger.current=document.activeElement as HTMLElement;
+    setDrawer({selection,stopLabel:nav.current?.stopLabel??"Directions"});
+  }
+  function closeDrawer(){
+    setDrawer(null);
+    trigger.current?.focus();
+  }
+  function clearPrivate(){
+    clearTimeout(expiry.current);
+    session.current=null;
+    if(privateView.current){
+      nav.current?.reset();
+      engine.current?.map.jumpTo({center:initial,zoom:12.5,bearing:0});
+      privateView.current=false;
+    }
+  }
+  function watchSession(stamp:string,expiresAt:string){
+    if(session.current && stamp!==session.current){
+      clearPrivate();closeDrawer();return false;
+    }
+    session.current=stamp;
+    clearTimeout(expiry.current);
+    expiry.current=setTimeout(()=>{clearPrivate();setDrawer(null)},Math.max(0,Date.parse(expiresAt)-Date.now()));
+    return true;
+  }
+  function openFavorite(place:Favorite,direct:boolean){
+    closeDrawer();
+    privateView.current=true;
+    nav.current?.openSaved(place,direct);
+  }
+  useEffect(()=>{
+    const invalidate=()=>{clearPrivate();setDrawer(null)};
+    window.addEventListener(sessionEvent,invalidate);
+    window.addEventListener("pagehide",invalidate);
+    return ()=>{
+      clearTimeout(expiry.current);
+      window.removeEventListener(sessionEvent,invalidate);
+      window.removeEventListener("pagehide",invalidate);
+    };
+  },[]);
   const needle = useRef<SVGSVGElement>(null);
   const [dark,setDark] = useState(false);
   const [center,setCenter] = useState(initial);
@@ -85,12 +139,13 @@ export default function Explorer() {
 
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
-    <Navigation ref={nav} engine={engine} clear={clear} home={()=>{
+    <Navigation save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
     }}/>
     <div className="appearance flex gap-3">
-      <Account camera={()=>{
+      <button className="surface mode saved-trigger flex items-center gap-2" aria-label="Saved places" aria-haspopup="dialog" title="Saved places" onClick={()=>openDrawer(null)}><Bookmark/><span>Saved</span></button>
+      <Account ref={account} camera={()=>{
         const map=engine.current?.map;
         return map?{zoom:map.getZoom(),bearing:map.getBearing()}:undefined;
       }} restore={view=>{
@@ -125,6 +180,11 @@ export default function Explorer() {
       </div>}
     </section>
     <footer><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> <span>· Powered by <a href="https://www.geoapify.com/">Geoapify</a></span></footer>
+    {drawer&&<Drawer stopLabel={drawer.stopLabel} selection={drawer.selection} close={closeDrawer} login={()=>{closeDrawer();account.current?.()}} session={watchSession} expired={clearPrivate} open={openFavorite}
+      changed={(id,place)=>{
+        if(!id)privateView.current=true;
+        nav.current?.updateSaved(id,place);
+      }}/>}
     <dialog ref={dialog} aria-labelledby="location-title">
       <LocateFixed size={30}/><h2 id="location-title">Use your location?</h2>
       <p>Show your position and accuracy once. The map starts at a preset region. Your position stays in this tab; OpenFreeMap receives tile requests for the area you view.</p>

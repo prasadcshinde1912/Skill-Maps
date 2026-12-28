@@ -42,6 +42,12 @@ export const admit:Limiter=async (action,identity)=>{
   return limiter(action,identity);
 };
 
+export function getDatabase() {
+  const client=pool();
+  if(client.waitingCount>=4) throw Error("Database busy");
+  return drizzle(client,{schema});
+}
+
 export function getService() {
   if(service) return service;
   if(!config.core) throw Error("Accounts unavailable");

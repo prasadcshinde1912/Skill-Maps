@@ -5,6 +5,7 @@ import {useGSAP} from "@gsap/react";
 import type {readiness} from "./config";
 import {appName} from "../map/config";
 import "./account.css";
+import {sessionChanged,sessionEvent} from "./sessionEvents";
 
 gsap.registerPlugin(useGSAP);
 const titles={
@@ -29,6 +30,7 @@ async function request(path:string,body?:object,signal?:AbortSignal) {
   });
   if(response.status===429) throw new RateLimited(response.headers.get("retry-after")??"");
   if(!response.ok) throw response.status;
+  if(["sign-in/email","sign-out","reset-password"].includes(path)) sessionChanged();
   return response.json();
 }
 
@@ -87,6 +89,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
         setProfile(user);setName(user.name);signed(true);go("profile");
       } catch(code) {
         if(code!==401) throw code;
+        window.dispatchEvent(new Event(sessionEvent));
         signed(false);
       }
     })().catch(()=>{
@@ -100,6 +103,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
   useEffect(()=>{
     if(!profile) return;
     const timer=setTimeout(()=>{
+      sessionChanged();
       setProfile(undefined);setName("");signed(false);go("login","Session expired. Sign in again.");
     },Math.max(0,Date.parse(profile.expiresAt)-Date.now()));
     return ()=>clearTimeout(timer);
@@ -142,6 +146,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
     } catch(code) {
       if(signal.aborted) return;
       if(mode==="profile"&&(code===401||code===403)) {
+        window.dispatchEvent(new Event(sessionEvent));
         setProfile(undefined);setName("");signed(false);go("login","Session unavailable. Sign in again.");
       } else setNotice(code instanceof RateLimited?
         (/^[1-9]\d{0,3}$/.test(code.message)?`Too many attempts. Wait ${code.message} seconds and retry.`:"Too many attempts. Try again later."):

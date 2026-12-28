@@ -1,8 +1,20 @@
 import { useState, useEffect, useRef, useImperativeHandle, type Ref, type RefObject } from "react";
-import { ArrowDownUp, Bike, Car, Footprints, MapPin, MapPinned, Milestone, Search, X } from "lucide-react";
+import {
+  ArrowDownUp,
+  Star,
+  Bike,
+  Car,
+  Footprints,
+  MapPin,
+  MapPinned,
+  Milestone,
+  Search,
+  X,
+} from "lucide-react";
 import { gsap } from "gsap";
 import { coordinates, appName, type Point } from "./config";
 import type { Place, Route, Mode } from "./navigation";
+import type { Favorite } from "../saved/Drawer";
 import type { createMap } from "./engine";
 
 const modes = [
@@ -49,17 +61,25 @@ async function request<T>(body: object, signal: AbortSignal): Promise<T> {
   return data;
 }
 type Field = "from" | "to";
-export type Controls = { pick: (point: Point) => void; reset: () => void };
+export type Controls = {
+  openSaved: (place: Favorite, direct: boolean) => void;
+  updateSaved: (id: string, place?: Favorite) => void;
+  stopLabel: string;
+  pick: (point: Point) => void;
+  reset: () => void;
+};
 export default function Navigation({
   ref,
   engine,
   clear,
   home,
+  save,
 }: {
   ref: Ref<Controls>;
   engine: RefObject<ReturnType<typeof createMap> | null>;
   clear: () => void;
   home: () => void;
+  save: (place: Place) => void;
 }) {
   const [planning, plan] = useState(false);
   const [from, start] = useState<Place | null>(null);
@@ -105,13 +125,15 @@ export default function Navigation({
       tween.kill();
     };
   }, [planning, to, route, results.length]);
+  const originPoint = from?.point;
+  const destinationPoint = to?.point;
   useEffect(() => {
-    if (!planning || !from || !to) return;
-    if (String(from.point) === String(to.point)) return;
+    if (!planning || !originPoint || !destinationPoint) return;
+    if (String(originPoint) === String(destinationPoint)) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const delay = setTimeout(() => {
-      request<Route>({ action: "route", mode, from: from.point, to: to.point }, signal)
+      request<Route>({ action: "route", mode, from: originPoint, to: destinationPoint }, signal)
         .then((data) => {
           if (!signal.aborted) setRoute(data);
         })
@@ -123,7 +145,7 @@ export default function Navigation({
       clearTimeout(delay);
       controller.abort();
     };
-  }, [planning, from, to, mode, retry]);
+  }, [planning, originPoint, destinationPoint, mode, retry]);
   useEffect(() => {
     engine.current?.route(route);
   }, [engine, route]);
@@ -165,7 +187,40 @@ export default function Navigation({
   function pick(point: Point, fly = false) {
     choose({ name: "Selected point", address: format(point), point }, fly);
   }
-  useImperativeHandle(ref, () => ({ pick, reset }));
+  useImperativeHandle(ref, () => ({
+    pick,
+    reset,
+    stopLabel: planning ? (field === "from" ? "Use as start" : "Use as destination") : "Directions",
+    updateSaved(id, place) {
+      if (!id && place) {
+        end(place);
+        return;
+      }
+      for (const [stop, update] of [
+        [from, start],
+        [to, end],
+      ] as const) {
+        if (stop && "id" in stop && stop.id === id) {
+          if (!place) {
+            reset();
+            return;
+          }
+          update({ ...place, point: stop.point });
+        }
+      }
+    },
+    openSaved(place, direct) {
+      if (direct && planning) {
+        choose(place);
+        return;
+      }
+      reset();
+      clear();
+      end(place);
+      engine.current?.pin(place.point, true);
+      if (direct) directions();
+    },
+  }));
   async function search(value: string, submit = false) {
     cancel();
     const query = value.trim();
@@ -433,6 +488,14 @@ export default function Navigation({
                     {to.address}
                   </small>
                 </div>
+                <button
+                  className="save-pin"
+                  aria-label={"id" in to ? "View in Favorites" : "Save to Favorites"}
+                  title={"id" in to ? "View in Favorites" : "Save to Favorites"}
+                  onClick={() => save(to)}
+                >
+                  <Star size={19} fill={"id" in to ? "currentColor" : "none"} />
+                </button>
                 <button className="accent" onClick={directions}>
                   Directions
                 </button>

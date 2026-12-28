@@ -15,6 +15,13 @@
       "when": 1798221625010,
       "tag": "0001_auth_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798464048134,
+      "tag": "0002_favorites",
+      "breakpoints": true
     }
   ]
 }

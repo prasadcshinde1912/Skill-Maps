@@ -58,3 +58,26 @@ export const verification = pgTable("verification", {
   value: text("value").notNull(),
   expiresAt: time("expires_at").notNull(),
 }, t => [index("verification_expiry").on(t.expiresAt)]);
+
+// Unique bounded slots enforce the cap even under concurrent writes.
+export const favorite = pgTable("favorite", {
+  ...base(),
+  userId: owner(),
+  slot: integer("slot").notNull(),
+  name: text("name").notNull(),
+  address: text("address").notNull(),
+  approximate: boolean("approximate").notNull(),
+  lng: integer("lng_e6").notNull(),
+  lat: integer("lat_e6").notNull(),
+}, t => [
+  unique("favorite_slot").on(t.userId,t.slot),
+  unique("favorite_point").on(t.userId,t.lng,t.lat),
+  check("favorite_capacity",sql`${t.slot} BETWEEN 1 AND 50`),
+  check("favorite_bounds",sql`${t.lng} BETWEEN -180000000 AND 180000000 AND ${t.lat} BETWEEN -85051129 AND 85051129`),
+  check("favorite_label",sql`length(btrim(${t.name})) BETWEEN 1 AND 100 AND length(${t.address}) <= 600`),
+]);
+
+export const favoriteBudget = pgTable("favorite_budget", {
+  userId: owner().primaryKey(),
+  fullAt: time("full_at").notNull(),
+});

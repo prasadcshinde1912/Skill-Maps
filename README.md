@@ -8,6 +8,8 @@ Standalone 2D map viewer for the SkillSwaps ecosystem. Opens on Pune, India by d
 
 With [Geoapify configured](docs/architecture.md#named-places-and-directions), type a name or address, select a suggestion with the arrow keys and Enter, or submit to search. Use Directions to select two endpoints by search, coordinates or map clicks. Search text and routing endpoints go to Geoapify.
 
+Signed-in users can select a place or drop a pin, press the star and confirm a name. Open **Saved** to rename, remove, view or route to a Favorite. The [Saved Places migration](docs/architecture.md#hosted-approval-gate) is applied and rollback-tested on the development database; production rollout remains unverified.
+
 Open **Sign in** (person icon on smaller screens) for optional independent Better Auth accounts. [Account setup](docs/accounts.md) explains credentials, migrations and live checks. The public map works without them.
 
 ## Independent installation
@@ -43,7 +45,7 @@ npx --no-install playwright install chromium --only-shell
 npm run smoke
 ```
 
-Targets current WebGL 2 browsers on Linux, Windows, macOS, Android and iOS/iPadOS. See [tested coverage](DEVELOPMENT_STATUS.md). On a phone use a trusted HTTPS development origin on a controlled network; plain LAN HTTP generally cannot request location. Full screen depends on browser support. Network required. No PWA installation, offline maps, background tracking or saved places yet.
+Targets current WebGL 2 browsers on Linux, Windows, macOS, Android and iOS/iPadOS. See [tested coverage](DEVELOPMENT_STATUS.md). On a phone use a trusted HTTPS development origin on a controlled network; plain LAN HTTP generally cannot request location. Full screen depends on browser support. Network required. No PWA installation, offline maps or background tracking.
 
 Local authentication tests use PostgreSQL compiled to WebAssembly, real Better Auth operations and an in-memory email sink. They don't access your configured database. Browser tests expect accounts and Geoapify to be unconfigured. They load live OpenFreeMap tiles and mock successful navigation. SkillSwaps remains inactive. [Provider setup and decisions](docs/architecture.md) lists their sources.
 

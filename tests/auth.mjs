@@ -4,12 +4,13 @@ import {PGlite} from "@electric-sql/pglite";
 import {drizzle} from "drizzle-orm/pglite";
 import {migrate} from "drizzle-orm/pglite/migrator";
 import {getAuthTables} from "@better-auth/core/db";
-import {getTableColumns} from "drizzle-orm";
+import {eq,getTableColumns} from "drizzle-orm";
 import * as schema from "../src/db/schema.ts";
 import {configuration,readiness} from "../src/auth/config.ts";
 import {createService} from "../src/auth/service.ts";
 import {gateway} from "../src/auth/gateway.ts";
 import {postgresLimiter} from "../src/auth/limits.ts";
+import {favorites} from "../src/saved/gateway.ts";
 import {deliver} from "../src/auth/mail.ts";
 
 // In-memory fixtures only. No TCP connection, OAuth exchange or email delivery.
@@ -93,6 +94,55 @@ test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and
   assert.ok(res.headers.get("set-cookie")?.includes("HttpOnly"));
   assert.deepEqual(await res.json(),{ok:true});
   const alice=cookies(res),bob=cookies(await run(login,b));
+  const saved=favorites(config,()=>service,()=>db);
+  const request=(cookie,body={action:"list"},source=origin)=>saved(new Request(origin+"/api/favorites",{
+    method:"POST",headers:{cookie,origin:source,"content-type":"application/json"},body:JSON.stringify(body)
+  }));
+  await t.test("favorites verify session, scope every operation and reject stale account writes",async()=>{
+    assert.equal((await request("")).status,401);
+    assert.equal((await request(alice,{},"https://other.test")).status,403);
+    const first=await request(alice);
+    assert.match(first.headers.get("cache-control"),/no-store/);
+    const {stamp,places}=await first.json();
+    assert.deepEqual(places,[]);
+    const save={action:"save",stamp,name:" Test pin ",address:"",approximate:false,point:[73.85,18.52]};
+    for(const invalid of [{userId:"bob"},{point:[0,90]},{point:[181,0]},{name:"  "},{name:"a".repeat(101)},{address:"x".repeat(601)},{address:"x".repeat(8500)},{name:"a\u0000b"},{point:["0",0]}]){
+      assert.equal((await request(alice,{...save,...invalid})).status,400);
+    }
+    const added=await request(alice,save);
+    assert.equal(added.status,200);
+    const [pin]=(await added.json()).places;
+    assert.equal(pin.name,"Test pin");
+    assert.deepEqual(pin.point,save.point);
+    assert.equal(Object.hasOwn(pin,"userId"),false);
+    assert.equal((await request(alice,{...save,point:[73.8500001,18.52]})).status,409);
+    const other=await (await request(bob)).json();
+    assert.deepEqual(other.places,[]);
+    assert.equal((await request(bob,save)).status,401);
+    for(const change of [{action:"rename",name:"Mine"},{action:"remove"}]){
+      assert.equal((await request(bob,{...change,stamp:other.stamp,id:pin.id})).status,404);
+    }
+    assert.equal((await request(bob,{...save,stamp:other.stamp})).status,200);
+    assert.equal((await request(alice,{action:"rename",stamp,id:pin.id,name:"Office"})).status,200);
+    assert.equal((await (await request(alice)).json()).places[0].name,"Office");
+    assert.equal((await (await request(bob)).json()).places[0].name,"Test pin");
+    assert.deepEqual((await (await request(alice,{action:"remove",stamp,id:pin.id})).json()).places,[]);
+    const [{id:userId}]=await db.select().from(schema.user).where(eq(schema.user.email,a.email));
+    const rows=Array.from({length:50},(_,i)=>({id:crypto.randomUUID(),userId,slot:i+1,name:"Fixture",address:"",approximate:false,lng:i,lat:0}));
+    await db.insert(schema.favorite).values(rows);
+    assert.equal((await (await request(alice,save)).json()).error,"full");
+    await assert.rejects(db.insert(schema.favorite).values({...rows[0],slot:51,id:crypto.randomUUID(),lng:51}));
+    await request(alice,{action:"remove",stamp,id:rows[7].id});
+    assert.equal((await (await request(alice,save)).json()).places.length,50);
+    let limited;
+    for(let i=0;i<18;i++){
+      limited=await request(alice);
+      if(limited.status===429)break;
+    }
+    assert.equal(limited.status,429);
+    assert.equal(limited.headers.get("Retry-After"),"2");
+    assert.equal((await request(bob)).status,200);
+  });
   const profile=await run("account",undefined,alice);
   assert.match(profile.headers.get("cache-control"),/no-store/);
   assert.equal((await profile.json()).name,"A");
@@ -108,6 +158,7 @@ test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and
   assert.equal((await run("account",undefined,another)).status,401);
   assert.equal((await run("sign-out",{},bob)).status,200);
   assert.equal((await run("account",undefined,bob)).status,401);
+  assert.equal((await request(bob)).status,401);
   const recovery=instance();
   const unknown=await call(recovery,"request-password-reset",{email:"absent@example.org"});
   assert.equal(unknown.status,202);
@@ -127,6 +178,7 @@ test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and
   assert.equal((await run("account",undefined,fresh)).status,200);
   await client.exec("UPDATE session SET expires_at=now()-interval '1 day'");
   assert.equal((await run("account",undefined,fresh)).status,401);
+  assert.equal((await request(fresh)).status,401);
   assert.equal(service.options.account.accountLinking.enabled,false);
   const social=await run("sign-in/social",{});
   assert.equal(social.status,200);

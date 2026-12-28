@@ -1,6 +1,20 @@
 # SkillMap checkpoint — 2026-12-28
 
-## Named-place search and directions — local review
+## Saved Places — local review
+
+Built on `64e554f`. Use the star on a selected search result or map pin to review its label and confirm saving. Open **Saved** to see Favorites, open a pin, rename it, remove it with confirmation or set a route endpoint. The drawer loads on demand, uses the existing map, supports keyboard and touch and respects reduced motion. No new dependency. No campus directory or expert discovery work.
+
+**Data and access.** [Migration 0002](drizzle/0002_favorites.sql) adds only favorite and favorite_budget. The API reuses the live verified Better Auth session and restricted Drizzle connection. All reads and changes are owner-scoped. A session stamp rejects stale mutations. Each account has at most 50 unique points at six decimal places and a shared per-account burst of 15 requests with one permit every two seconds. Only confirmed saves store location data. [Architecture and approval gate](docs/architecture.md#saved-places).
+
+**Confirmed locally.** Migration manifest check, sequential tests (31 passed, one native PostgreSQL check skipped without initdb), lint, typecheck, production build and source/browser secret pattern scan passed. Applied Drizzle migrations only to isolated in-memory PGlite. Two real local Better Auth sessions tested ownership, missing/expired/signed-out sessions, stale writes, duplicate coordinates, origin and input rejection, capacity, slot reuse and independent account budgets.
+
+**Production preview.** All ten tests passed in one Chromium worker with hosted credentials masked. The Saved Places browser test routed requests to the actual Favorites and Better Auth handlers in the test process with PGlite and an in-memory mail sink. Covered keyboard dismissal and focus, guest and failure recovery, empty state, saving a manual pin and mocked named result, reopening, duplicate feedback, renaming, removal, choosing both endpoints, preserving a single canvas, a simulated cross-tab invalidation message and real local logout. Verified the route request with test endpoints, with no live Geoapify calls. Checked the drawer at desktop, 375 px, 320 px and landscape widths. The preview was stopped.
+
+**Hosted development checkpoint (Dec 28).** Owner approved the additive 0002 migration and restricted runtime grants separately. Verified the local connection targets the existing development branch and prior journal hashes match 0000 and 0001. Created a seven-day copy-on-write rollback branch before applying only 0002 atomically, with matching journal hash and timestamp. Both tables and all three journal entries were verified. Production was untouched. Runtime checks confirmed SELECT/INSERT/DELETE on favorite and UPDATE only on name/updated_at; SELECT/INSERT on favorite_budget and UPDATE only on full_at. No owner/schema/database CREATE, TRUNCATE, owner change or budget DELETE rights. Read-only preflight confirmed transaction-local five-second timeout.
+
+**Controlled hosted gateway test.** With owner approval, ran two real Better Auth synthetic signups, verifications and logins with an in-memory email sink against the restricted hosted development connection inside one outer transaction. Favorites save, list, rename, remove, duplicate rejection, unauthenticated rejection, cross-account isolation and stale stamp rejection passed. No actual email sent. Explicit rollback succeeded; queries scoped only to the synthetic accounts verified zero users, Favorites and budget rows remained. Auth admission was replaced by a test-only stub to avoid touching real shared auth-budget records. This is not an independent-connection concurrency or production deployment test. Real-device, hosted contention/committed persistence, auth admission and deployment checks remain pending.
+
+## Named-place search and directions — earlier local review
 
 Built on `bd772d9`. The existing MapLibre canvas now supports keyboard and touch place selection, addresses, local coordinate entry, pins, camera movement, two editable stops, swapping and walk/cycle/drive summaries. The route source and two line layers are reused and restored after style changes. The 1.5 render ratio and two zoom levels remain capped, with a 96-tile cache setting. GSAP panel motion respects reduced motion. No saved places, expert discovery or SkillSwaps work.
 
@@ -74,4 +88,4 @@ The Wadia College result has 19, Bund Garden Road, Pune - 411001, MH, India in b
 
 **Known limitations and security:** ESLint 9 is deprecated; the React lint plugin currently declares support through 9. Revisit when compatible. Static CSP permits inline scripts; evaluate nonces before authenticated pages. Pattern scans are limited. No live tracking, offline support or service guarantees. No known blocking map defect from the tested scenarios.
 
-**Deferred map features:** saved places, marketplace and installable PWA. Public map use requires no keys.
+**Deferred map features:** marketplace and installable PWA. Public map use requires no keys.

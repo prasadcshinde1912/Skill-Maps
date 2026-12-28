@@ -1,19 +1,25 @@
 "use client";
 
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState,useImperativeHandle,type Ref} from "react";
 import dynamic from "next/dynamic";
 import {CircleUserRound} from "lucide-react";
+import {sessionChanged,listenForSessionChanges} from "./sessionEvents";
 import type {Entry} from "./Panel";
 
 const Panel=dynamic(()=>import("./Panel"),{ssr:false});
 type Camera={zoom:number;bearing:number};
 
-export default function Account({camera,restore}:{
+export default function Account({camera,restore,ref}:{
+  ref:Ref<()=>void>;
   camera:()=>Camera|undefined;restore:(view:Camera)=>void;
 }) {
   const [entry,setEntry]=useState<Entry|null>(null);
   const [signedIn,setSignedIn]=useState(false);
   const button=useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref,()=>()=>button.current?.click(),[]);
+  useEffect(()=>listenForSessionChanges(()=>{
+    setSignedIn(false);setEntry(null);
+  }),[]);
   const restoreRef=useRef(restore);
   useEffect(()=>{
     const hash=window.location.hash;
@@ -29,7 +35,7 @@ export default function Account({camera,restore}:{
         if(view.until>Date.now() && Number.isFinite(view.zoom) && view.zoom>=0 && view.zoom<=20 &&
           Number.isFinite(view.bearing) && Math.abs(view.bearing)<=180) {
           restoreRef.current(view);
-          returning=true;
+          returning=true;sessionChanged();
         }
       }
     } catch { /* Optional tab storage may be unavailable. */ }

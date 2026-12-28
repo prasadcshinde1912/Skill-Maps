@@ -22,7 +22,7 @@
     "db:check": "drizzle-kit check",
     "db:migrate": "node scripts/migrate.mjs",
     "test": "node --test --test-concurrency=1 tests/navigation.mjs tests/config.mjs tests/location.mjs tests/auth.mjs tests/limits.mjs",
-    "smoke": "playwright test tests/navigation.spec.mjs tests/map.spec.mjs tests/account.spec.mjs --workers=1",
+    "smoke": "playwright test tests/saved.spec.mjs tests/navigation.spec.mjs tests/map.spec.mjs tests/account.spec.mjs --workers=1",
     "scan": "node scripts/scan.mjs"
   },
   "dependencies": {
