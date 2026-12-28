@@ -1,13 +1,48 @@
 # SkillMap
 
-**In development — source code has not been published yet.**
-
-SkillMap is a map-first discovery project for the SkillSwaps ecosystem, designed to help learners discover nearby experts and learning communities for offline sessions. The local development application uses Next.js, React, TypeScript and MapLibre.
-
-This public repository is currently a project overview and license only; it does not yet contain an installable application, public deployment or a tagged release. Installation instructions and source will be published after the development and security checks are complete.
+**Development preview — not a production deployment.** Map exploration and account foundations are implemented; hosted admission tests, named-place search, routing, saved places and ecosystem integration remain in progress.
 
 [Developer portfolio](https://prasadshinde.pages.dev/) · [SkillMeet beta](https://skillmeet.prasadcshinde1912.workers.dev/)
 
-## License
+Standalone 2D map viewer for the SkillSwaps ecosystem. Opens on Pune, India by default. Explore with touch, mouse, trackpad or the focused map's arrow and +/- keys. Select a point by tapping, clicking, selecting the center readout or entering **latitude, longitude**. The logo returns to the starting region. Locate me requests one device fix after confirmation. Dismiss the result to remove the marker.
 
-[MIT](LICENSE)
+Open **Sign in** (person icon on smaller screens) for optional independent Better Auth accounts. [Account setup](docs/accounts.md) explains credentials, migrations and live checks. The public map works without them.
+
+## Independent installation
+
+Use Git, Node.js 22.18+ (tested with 22.23.5) and npm 10. No account, key, database or environment file is needed. Use a checkout containing this implementation.
+
+```sh
+git clone https://github.com/prasadcshinde1912/Skill-Maps.git
+cd Skill-Maps
+npm ci
+npm run dev
+```
+
+Visit http://localhost:3000. Optional settings go in ignored `.env.local`; see [.env.example](.env.example) and [configuration](docs/architecture.md). Restart after changing them.
+
+```sh
+npm test
+npm run db:check
+npm run typecheck
+npm run lint
+npm run build
+npm run scan -- --bundle
+npm start
+```
+
+Stop dev before starting production on the same port. Serve `public/` alongside the Next build, including the generated MapLibre worker. Use HTTPS and preserve the configured headers. Cloudflare Workers/OpenNext compatibility still needs validation. No deployment setup is required locally.
+
+Optional real-provider smoke test against a running server (Linux shell):
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.private/browsers"
+npx --no-install playwright install chromium --only-shell
+npm run smoke
+```
+
+Targets current WebGL 2 browsers on Linux, Windows, macOS, Android and iOS/iPadOS. See [tested coverage](DEVELOPMENT_STATUS.md). On a phone use a trusted HTTPS development origin on a controlled network; plain LAN HTTP generally cannot request location. Full screen depends on browser support. Network required. No PWA installation, offline maps, background tracking, named-place search or directions yet.
+
+Local authentication tests use PostgreSQL compiled to WebAssembly, real Better Auth operations and an in-memory email sink. They don't access your configured database. The account browser tests expect an unconfigured instance. Geoapify and SkillSwaps remain inactive. [Provider setup and decisions](docs/architecture.md) lists their sources.
+
+MIT application license. [Third-party terms](docs/attribution.md) apply separately. See [security](SECURITY.md) and [contributing](CONTRIBUTING.md).

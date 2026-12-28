@@ -1,0 +1,91 @@
+@import "tailwindcss" source("../");
+
+body {font-family: system-ui, sans-serif; color: #14213b}
+main .maplibregl-map {position:absolute; inset:0}
+button {cursor:pointer}
+:focus-visible {outline:3px solid #1860fa; outline-offset:2px}
+main {
+  --panel:white; --muted:#56647c; --line:#e1e6ee; --blue:#204fe5;
+  --edge:22px; --top:calc(var(--edge) + env(safe-area-inset-top));
+  --right:calc(var(--edge) + env(safe-area-inset-right));
+  --left:calc(var(--edge) + env(safe-area-inset-left));
+  --bottom:calc(34px + env(safe-area-inset-bottom));
+  height:100vh; height:100dvh; background:#e6edf4;
+}
+main[data-theme=dark] {
+  color-scheme:dark; color:white; background:#191d24;
+  --panel:#212837; --muted:#c3cede; --line:#424f64; --blue:#93b5ff;
+}
+.surface, dialog {
+  background:var(--panel); color:inherit; border-radius:15px;
+  box-shadow:0 2px 5px #12203a13,0 6px 20px #13244120,0 0 0 1px #22355612;
+}
+.bar,.appearance,.controls,.readout,.messages,footer {position:absolute; z-index:3}
+.bar {top:var(--top);left:var(--left);width:min(450px,60%);height:60px;padding:0 9px 0 18px;border-radius:19px}
+.brand {font-weight:760; letter-spacing:-.95px; font-size:21px; gap:7px; height:44px}
+.brand svg,.readout svg,dialog>svg,.message>svg {color:var(--blue);flex:none}
+form {margin-left:19px;padding-left:18px;border-left:1px solid var(--line);height:29px;gap:10px}
+input {height:38px;font-size:15px;letter-spacing:-.2px}
+.muted,input::placeholder {color:var(--muted)}
+.go,.accent {background:#204fe5; color:white}
+.go {width:42px;height:42px;border-radius:12px;flex:none}
+.appearance {right:var(--right);top:var(--top)}
+.account-trigger {order:3;color:var(--blue)}
+@media(max-width:950px) {
+  .account-trigger.mode {width:44px;justify-content:center;padding:0}
+  .account-trigger span {display:none}
+}
+.controls {bottom:var(--bottom);right:var(--right)}
+.mode,.tool {height:48px;border-radius:15px}
+.mode {font-size:14px;font-weight:600;padding:0 16px}
+.tool {width:48px;display:grid;place-items:center}
+.tool svg,.mode svg {width:21px;height:21px}
+.tool svg[viewBox="0 0 26 30"] {width:26px;height:30px}
+.tool+.tool {border-top:1px solid var(--line);border-radius:0 0 15px 15px}
+.readout {left:var(--left);bottom:var(--bottom);padding:0 15px;height:44px;font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+.messages {top:calc(var(--top) + 72px);left:var(--left);width:min(380px,60%);pointer-events:none}
+.message {display:flex;align-items:center;gap:10px;padding:10px 12px 10px 17px;font-size:14px;pointer-events:auto}
+.message button {margin-left:auto;flex:none;color:var(--blue);font-weight:600}
+footer {bottom:0;right:0;padding:2px var(--right) calc(2px + env(safe-area-inset-bottom)) 6px;background:var(--panel);font-size:11px;border-radius:6px 0 0}
+footer a:hover {text-decoration:underline}
+main .maplibregl-ctrl-bottom-left {left:var(--left);bottom:calc(5px + env(safe-area-inset-bottom))}
+main .maplibregl-ctrl-scale {margin:0;color:#172135;background:#ffffffcf;border-color:#172135}
+.position {width:21px;height:21px;background:#1764ff;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px #002f8780}
+.position::before {content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:var(--diameter);height:var(--diameter);background:#287cf825;border:1px solid #1764ff85;border-radius:50%;pointer-events:none}
+dialog {margin:auto;width:min(390px,94vw);padding:24px}
+dialog::backdrop {background:#0b142b60}
+dialog h2 {font-size:21px;font-weight:bold;margin-top:10px}
+dialog p {font-size:15px;color:var(--muted);margin:8px 0 20px}
+dialog button {font-weight:600;padding:11px 15px;border-radius:10px}
+@media(hover:hover){
+  .tool:not(.accent):hover,.readout:hover,.mode:hover,.brand:hover {color:var(--blue)}
+  .accent:hover,.go:hover {background:#133bb8}
+}
+@media(max-width:720px),(max-height:480px){
+  main {--edge:12px}
+  .bar {width:auto;right:var(--right);height:56px;padding:0 7px 0 14px}
+  .appearance {top:calc(var(--top) + 68px);flex-direction:column}
+  .account-trigger {order:-1}
+  .mode,.tool {width:44px;height:44px;justify-content:center;padding:0}
+  .mode span,.brand span {display:none}
+  form {margin-left:12px;padding-left:12px;gap:7px}
+  input {font-size:16px}
+  .messages {top:calc(var(--top) + 68px);width:auto;right:calc(var(--right) + 56px)}
+  .message {font-size:13px;padding:8px;gap:4px}
+  .readout {padding:0 10px;font-size:12px}
+  footer {font-size:10px}
+}
+@media(max-width:420px){
+  main .maplibregl-ctrl-bottom-left {bottom:calc(var(--bottom) + 52px)}
+}
+@media(max-height:480px){
+  .bar {width:min(380px,calc(100% - 194px))}
+  .appearance {top:var(--top);flex-direction:row}
+  .controls {gap:4px}
+  .messages {max-height:calc(100dvh - 165px);overflow:auto}
+}
+@media(max-width:500px) and (max-height:480px){
+  .bar {width:auto;right:var(--right)}
+  .appearance {top:calc(var(--top) + 62px);right:calc(var(--right) + 54px)}
+  .messages {top:calc(var(--top) + 112px)}
+}

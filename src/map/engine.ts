@@ -1,0 +1,117 @@
+import { Map, Marker, ScaleControl, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
+import { initial, styles, renderPixelRatio, tileCacheZoomLevels, type Point } from "./config";
+
+export function flat(_: unknown, style: StyleSpecification): StyleSpecification {
+  delete style.terrain;
+  style.projection = {type:"mercator"};
+  style.layers = style.layers.filter(layer => layer.type !== "fill-extrusion");
+  return style;
+}
+
+function night(previous:unknown, style:StyleSpecification) {
+  if (!styles.dark.endsWith("/dark")) return flat(previous,style);
+  // Raise label and road contrast on OpenFreeMap's monochrome dark style.
+  for (const layer of style.layers) {
+    if (layer.type==="symbol" && layer.layout?.["text-field"]) {
+      layer.paint={...layer.paint,"text-color":"#d9e4fb","text-halo-color":"#101729","text-halo-width":1.5};
+    }
+    if (layer.type==="line" && /^highway_.*(inner|minor|path)$/.test(layer.id)) {
+      layer.paint={...layer.paint,"line-color":layer.id.endsWith("inner")?"#849bd1":"#475572"};
+    }
+    if (layer.type==="fill" && layer.id==="water") layer.paint={...layer.paint,"fill-color":"#103b60"};
+  }
+  return flat(previous,style);
+}
+
+type Events = {
+  move: (p: Point) => void;
+  rotate: (angle: number) => void;
+  status: (message: string) => void;
+  select: (p: Point) => void;
+};
+
+export function createMap(container: HTMLElement, dark: boolean, events: Events) {
+  setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+  const map = new Map({
+    container, center:initial, zoom:12.5, maxZoom:20, maxPitch:0, touchPitch:false,
+    pitchWithRotate:false, rollEnabled:false, style:dark ? styles.dark : styles.standard,
+    pixelRatio:renderPixelRatio(window.devicePixelRatio), maxTileCacheZoomLevels:tileCacheZoomLevels,
+    transformStyle:dark ? night : flat, attributionControl:false,
+  });
+  map.addControl(new ScaleControl({maxWidth:96}),"bottom-left");
+  const observer = new ResizeObserver(()=>map.resize());
+  observer.observe(container);
+  const selection = new Marker({color:"#2455ed"});
+  const dot = document.createElement("div");
+  dot.className = "position";
+  dot.setAttribute("aria-label","Device location");
+  const device = new Marker({element:dot});
+  let fix: GeolocationCoordinates | undefined;
+  function radius() {
+    if (!fix) return;
+    const metresPerPixel = 40075016.686 * Math.cos(fix.latitude*Math.PI/180) / (512*2**map.getZoom());
+    dot.style.setProperty("--diameter", `${2*fix.accuracy/metresPerPixel}px`);
+  }
+  map.on("zoom",radius);
+  map.on("moveend", ()=> events.move(map.getCenter().wrap().toArray()));
+  map.on("rotate", ()=>events.rotate(-map.getBearing()));
+  let currentDark=dark;
+  let styleTimer: ReturnType<typeof setTimeout>;
+  let failed=false;
+  map.on("error", ()=>{
+    failed=true;
+    events.status("Some map data could not load.");
+  });
+  map.on("webglcontextlost", ()=>events.status("Graphics interrupted. Waiting for recovery."));
+  map.on("webglcontextrestored", ()=>events.status(""));
+  map.on("idle", ()=>{
+    clearTimeout(styleTimer);
+    if(!failed && navigator.onLine) events.status("");
+  });
+  function style(next=currentDark) {
+    currentDark=next;
+    failed=false;
+    events.status("Loading map…");
+    clearTimeout(styleTimer);
+    styleTimer=setTimeout(()=>events.status("Map loading timed out."),25000);
+    map.setStyle(next ? styles.dark : styles.standard,{diff:false, transformStyle:next ? night : flat});
+  }
+  let timer: ReturnType<typeof setTimeout>;
+  map.on("click", ({lngLat})=>{
+    clearTimeout(timer);
+    timer=setTimeout(()=>events.select(lngLat.wrap().toArray()),300);
+  });
+  map.on("dblclick",()=>clearTimeout(timer));
+  map.on("contextmenu",({lngLat})=>events.select(lngLat.wrap().toArray()));
+  function fly(center:Point) {
+    map.flyTo({center,zoom:Math.max(15,map.getZoom()), duration:900});
+  }
+  return {
+    map,
+    style,
+    clearPosition() {
+      fix=undefined;
+      device.remove();
+    },
+    pin(p:Point|null, focus=false) {
+      if(!p) return selection.remove();
+      selection.setLngLat(p).addTo(map);
+      if(focus) fly(p);
+    },
+    position(coords:GeolocationCoordinates) {
+      fix=coords;
+      const point:Point=[coords.longitude,coords.latitude];
+      device.setLngLat(point).addTo(map);
+      radius();
+      fly(point);
+    },
+    destroy() {
+      clearTimeout(timer);
+      clearTimeout(styleTimer);
+      observer.disconnect();
+      selection.remove();
+      device.remove();
+      map.remove();
+    },
+  };
+}

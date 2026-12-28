@@ -1,0 +1,15 @@
+# Security
+
+Use GitHub Security → Report a vulnerability if enabled, otherwise arrange a private channel with the maintainer before sending details. Never disclose exploits, credentials, private locations or user data in issues, logs, screenshots or test output.
+
+Keep secrets in ignored `.env.local` or a deployment secret store. Every `NEXT_PUBLIC_` value is public. Never reuse keys across instances. The current map contacts OpenFreeMap directly: tile requests reveal network information and approximate viewing areas. No analytics or app-managed location storage. Errors shown in the UI should describe recovery without raw upstream payloads.
+
+Before authorised commits or pushes verify `git check-ignore .env.local .dev.vars`, inspect filenames with `git ls-files -ci --exclude-standard`, review the intended index, build and run `npm run scan -- --bundle`. The local and CI script checks current working files and built browser assets against common patterns; it cannot certify history or detect every token. For deeper scans use a reviewed pinned Gitleaks release with full redaction (`gitleaks git --redact .`). Never publish raw findings. Enable GitHub secret scanning and push protection under repository security settings where available.
+
+Stop on suspected exposure. Revoke or rotate affected credentials immediately, invalidate sessions as appropriate, review access and artifacts, replace secrets privately and rescan. Ignoring files cannot remove tracked data. Coordinate any history changes with the owner first.
+
+The static Next shell permits inline scripts and styles; development additionally permits eval for tooling. Evaluate a nonce-based CSP before public account deployment. The private Node route loads environment settings through a `server-only` module. Never forward raw auth responses, credential-bearing errors, OAuth query strings, database queries, cookies or reset links to logs. Disable callback query logging on reverse proxies and hosting platforms. Keep sender link tracking off.
+
+The [account gateway](src/auth/gateway.ts) allowlists methods and payloads, verifies the exact trusted origin on writes, enforces no-store and checks verified session ownership. Avoid direct exports of the unrestricted library handler. No forwarded addresses are trusted. [PostgreSQL admission](docs/accounts.md#shared-admission-policy) uses per-action budgets and bounded keyed subject slots. Mail failures introduce a separate temporary instance-local pause. Replicas of one installation must share the database, key and policy. **Deployment blockers:** hosted migration, privilege and concurrency verification, trusted-client edge budgets, request size, timeout and concurrent password hashing controls. Test proxy origins, session revocation and email abuse controls before public launch.
+
+Independent instances must use independent databases, keys, origins and sender identities. See [accounts](docs/accounts.md). Keep the migration role out of the runtime. Rotating an auth secret may invalidate signed cookies and links and affect stored encrypted provider data; plan revocation and recovery first.

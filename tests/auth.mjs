@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {PGlite} from "@electric-sql/pglite";
+import {drizzle} from "drizzle-orm/pglite";
+import {migrate} from "drizzle-orm/pglite/migrator";
+import {getAuthTables} from "@better-auth/core/db";
+import {getTableColumns} from "drizzle-orm";
+import * as schema from "../src/db/schema.ts";
+import {configuration,readiness} from "../src/auth/config.ts";
+import {createService} from "../src/auth/service.ts";
+import {gateway} from "../src/auth/gateway.ts";
+import {postgresLimiter} from "../src/auth/limits.ts";
+import {deliver} from "../src/auth/mail.ts";
+
+// In-memory fixtures only. No TCP connection, OAuth exchange or email delivery.
+const origin="http://localhost:3000";
+const env={BETTER_AUTH_URL:origin,BETTER_AUTH_SECRET:["test-only", "abcdefghijklmnopqrstuvwxyz","012345"].join("-"),
+  DATABASE_URL:["postgres:","//test",":fixture","@localhost/test"].join(""),
+  GOOGLE_CLIENT_ID:"test.apps.googleusercontent.com",GOOGLE_CLIENT_SECRET:"x".repeat(24),
+  RESEND_API_KEY:["re","x".repeat(20)].join("_"),EMAIL_FROM:"test@example.org"};
+const config=configuration(env);
+function call(handle,path,body,cookie="",from=origin) {
+  return handle(new Request(`${origin}/api/auth/${path}`,{
+    method:body?"POST":"GET",headers:{origin:from,"content-type":"application/json",cookie},
+    body:body?JSON.stringify(body):undefined,
+  }));
+}
+const cookies=res=>res.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+
+test("configuration isolation and endpoint policy",async()=>{
+  assert.equal(readiness(configuration({})).session,false);
+  for(const extra of [{NODE_ENV:"production"},{BETTER_AUTH_URL:origin+"/redirect"},{DATABASE_URL:"bad"},{BETTER_AUTH_SECRET:"short"}])
+    assert.equal(readiness(configuration({...env,...extra})).session,false);
+  const partial=configuration({...env,EMAIL_FROM:""});
+  assert.deepEqual(readiness(partial),{session:true,login:true,google:true,signup:false,recovery:false,verification:false});
+  assert.equal(readiness(configuration({...env,GOOGLE_CLIENT_SECRET:""})).google,false);
+  const handle=gateway(partial,()=>{throw Error("isolated failure");});
+  assert.equal((await call(handle,"account")).status,503);
+  assert.equal((await call(handle,"sign-up/email",{})).status,503);
+  assert.equal((await call(handle,"delete-user",{})).status,404);
+  assert.equal((await call(handle,"sign-in/social",{callbackURL:"https://example.org"})).status,400);
+  assert.equal((await call(handle,"sign-out",{},"","https://example.org")).status,403);
+  assert.equal((await call(handle,"sign-in/email",{email:"invalid",password:""})).status,400);
+  const unverified=gateway(config,()=>({handler:async()=>Response.json({
+    user:{id:"a",emailVerified:false},session:{userId:"a",expiresAt:new Date(Date.now()+60000)}})}));
+  assert.equal((await call(unverified,"update-user",{name:"Test"})).status,403);
+});
+
+test("Resend outcomes are distinguished without network",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>new Response(null,{status:429}));
+  const send=()=>deliver(config.mail,origin,{kind:"changed",email:"test@example.org"});
+  assert.equal(await send(),"limited");
+  mock.mock.mockImplementation(async()=>new Response(null,{status:403}));
+  assert.equal(await send(),"rejected");
+  mock.mock.mockImplementation(async()=>{throw Error();});
+  assert.equal(await send(),"unavailable");
+});
+
+test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and sessions",async t=>{
+  const client=new PGlite();
+  t.after(()=>client.close());
+  const db=drizzle(client,{schema});
+  await migrate(db,{migrationsFolder:"./drizzle"});
+  for(const [model,table] of Object.entries(getAuthTables({}))) {
+    assert.deepEqual(Object.keys(getTableColumns(schema[model])).sort(),["id",...Object.keys(table.fields)].sort());
+    await db.select().from(schema[model]);
+  }
+  const messages=[];
+  const service=createService(db,config,async message=>{messages.push(message);});
+  const instance=()=>gateway(config,()=>service,postgresLimiter(client.query.bind(client),config.core.secret));
+  const handle=instance();
+  const run=(path,body,cookie)=>call(handle,path,body,cookie);
+  const password="synthetic test passphrase";
+  const a={email:"alice@example.org",password},b={email:"bob@example.org",password};
+  const signup="sign-up/email", login="sign-in/email";
+  assert.equal((await run("account")).status,401);
+  assert.equal((await run("update-user",{name:"X"})).status,401);
+  assert.equal((await run(signup,{...a,name:"A"})).status,202);
+  assert.equal((await run(login,a)).status,401);
+  assert.equal((await run("send-verification-email",{email:a.email})).status,202);
+  assert.equal(messages.length,2);
+  assert.equal((await run("verify-email",{token:messages.at(-1).token})).status,200);
+  const again=await run("verify-email",{token:messages.at(-1).token});
+  assert.equal(cookies(again),"");
+  assert.equal((await run("verify-email",{token:"invalid-link"})).status,400);
+  const duplicate=instance();
+  assert.equal((await call(duplicate,signup,{...a,name:"Duplicate"})).status,202);
+  assert.equal((await db.select().from(schema.user)).length,1);
+  assert.equal((await run(signup,{...b,name:"B"})).status,202);
+  assert.equal((await run("verify-email",{token:messages.at(-1).token})).status,200);
+  const res=await run(login,a);
+  assert.equal(res.status,200);
+  assert.ok(res.headers.get("set-cookie")?.includes("HttpOnly"));
+  assert.deepEqual(await res.json(),{ok:true});
+  const alice=cookies(res),bob=cookies(await run(login,b));
+  const profile=await run("account",undefined,alice);
+  assert.match(profile.headers.get("cache-control"),/no-store/);
+  assert.equal((await profile.json()).name,"A");
+  assert.equal((await run("update-user",{name:"Other",userId:"b"},alice)).status,400);
+  assert.equal((await run("update-user",{name:"New"},alice)).status,200);
+  assert.equal((await (await run("account",undefined,alice)).json()).name,"New");
+  assert.equal((await (await run("account",undefined,bob)).json()).name,"B");
+  await assert.rejects(client.exec(`INSERT INTO account (id,user_id,provider_id,account_id)
+    SELECT 'duplicate', user_id,provider_id,account_id FROM account LIMIT 1`));
+  await assert.rejects(client.exec(`UPDATE account SET user_id='missing'`));
+  const another=cookies(await run(login,a));
+  assert.equal((await run("revoke-other-sessions",{},alice)).status,200);
+  assert.equal((await run("account",undefined,another)).status,401);
+  assert.equal((await run("sign-out",{},bob)).status,200);
+  assert.equal((await run("account",undefined,bob)).status,401);
+  const recovery=instance();
+  const unknown=await call(recovery,"request-password-reset",{email:"absent@example.org"});
+  assert.equal(unknown.status,202);
+  assert.deepEqual(await unknown.json(),{ok:true});
+  assert.equal((await call(recovery,"request-password-reset",{email:a.email})).status,202);
+  assert.equal(messages.at(-1).kind,"reset");
+  const expired=messages.at(-1).token;
+  await client.exec("UPDATE verification SET expires_at=now()-interval '1 day'");
+  assert.equal((await run("reset-password",{token:expired,newPassword:password})).status,400);
+  assert.equal((await call(recovery,"request-password-reset",{email:a.email})).status,202);
+  const reset={token:messages.at(-1).token,newPassword:password+" changed"};
+  assert.equal((await run("reset-password",reset)).status,200);
+  assert.equal((await run("reset-password",reset)).status,400);
+  assert.equal((await run("account",undefined,alice)).status,401);
+  assert.equal((await run(login,a)).status,401);
+  const fresh=cookies(await run(login,{...a,password:reset.newPassword}));
+  assert.equal((await run("account",undefined,fresh)).status,200);
+  await client.exec("UPDATE session SET expires_at=now()-interval '1 day'");
+  assert.equal((await run("account",undefined,fresh)).status,401);
+  assert.equal(service.options.account.accountLinking.enabled,false);
+  const social=await run("sign-in/social",{});
+  assert.equal(social.status,200);
+  const url=new URL((await social.json()).url);
+  assert.ok(url.searchParams.has("code_challenge")&&url.searchParams.has("state"));
+  assert.equal(url.searchParams.get("redirect_uri"),origin+"/api/auth/callback/google");
+  assert.equal((await run("request-password-reset",{email:a.email})).status,429);
+  // Keep the limit check independent of elapsed password hashing time on CI.
+  const limited=instance();
+  await client.exec("UPDATE auth_budget SET full_at=now()+interval '80 seconds' WHERE slot BETWEEN 10 AND 65545");
+  assert.equal((await call(limited,login,a)).status,429);
+});
