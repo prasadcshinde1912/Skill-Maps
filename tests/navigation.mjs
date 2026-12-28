@@ -78,7 +78,7 @@ test("metric routes use lat,lon inputs and preserve GeoJSON order for all modes"
       (u) => {
         url = u;
         return Response.json({
-          features: [{ geometry, properties: { mode, time: 120, distance: 730, distance_units: "meters" } }],
+          features: [{ geometry, properties: { mode, time: 120, distance: 3350, distance_units: "meters" } }],
         });
       },
       {
@@ -89,8 +89,8 @@ test("metric routes use lat,lon inputs and preserve GeoJSON order for all modes"
     );
     assert.equal(url.searchParams.get("waypoints"), "18.52,73.85|18.53,73.88");
     assert.equal(url.searchParams.get("mode"), mode);
-    assert.equal(charged, 730);
-    assert.deepEqual(await response.json(), { geometry, time: 120, distance: 730 });
+    assert.equal(charged, 3350);
+    assert.deepEqual(await response.json(), { geometry, time: 120, distance: 3350 });
   }
 });
 test("missing, malformed and failed routes never produce estimates or raw errors", async () => {
@@ -351,4 +351,76 @@ test("cancelling after the first response prevents fallback admission", async ()
     },
   );
   assert.equal(calls, 1);
+});
+
+test("single-leg guidance validates step continuity, geometry, times and distances", async () => {
+  const points = [
+    [73.85, 18.52],
+    [73.851, 18.52],
+    [73.851, 18.521],
+  ];
+  const steps = [
+    {
+      from_index: 0,
+      to_index: 1,
+      time: 50,
+      distance: 105,
+      instruction: { text: "Head east.", type: "StartAt", unexpected: "secret" },
+    },
+    {
+      from_index: 1,
+      to_index: 2,
+      time: 60,
+      distance: 111,
+      instruction: { text: "Turn left.", type: "Left" },
+    },
+    {
+      from_index: 2,
+      to_index: 2,
+      time: 0,
+      distance: 0,
+      instruction: { text: "Destination reached.", type: "DestinationReached" },
+    },
+  ];
+  const leg = { time: 110, distance: 216, steps };
+  const feature = {
+    geometry: { type: "MultiLineString", coordinates: [points] },
+    properties: { legs: [leg], mode: "walk", time: 110, distance: 216 },
+  };
+  const send = (f) =>
+    run({ ...route, to: points[2] }, (url) => {
+      assert.equal(url.searchParams.get("details"), "instruction_details");
+      return Response.json({ features: [f] });
+    });
+  const valid = await send(feature);
+  assert.equal(valid.status, 200);
+  const data = await valid.json();
+  assert.equal(data.steps.length, 3);
+  assert.deepEqual(data.steps[0].instruction, { text: "Head east.", type: "StartAt" });
+  for (const change of [
+    { from_index: 1 },
+    { to_index: 4 },
+    { to_index: 0.5 },
+    { to_index: -1 },
+    { distance: -1 },
+    { distance: 0 },
+    { time: -1 },
+    { time: 500 },
+    { instruction: { text: " " } },
+  ]) {
+    const f = structuredClone(feature);
+    Object.assign(f.properties.legs[0].steps[0], change);
+    assert.equal((await send(f)).status, 502);
+  }
+  for (const change of [
+    (f) => (f.properties.legs = []),
+    (f) => (f.properties.legs[0].distance = 8888),
+    (f) => f.properties.legs[0].steps.pop() && f.properties.legs[0].steps.pop(),
+    (f) => (f.geometry.coordinates[0][1] = [180, 90]),
+    (f) => (f.geometry.coordinates[0][1] = [-100, 5]),
+  ]) {
+    const f = structuredClone(feature);
+    change(f);
+    assert.equal((await send(f)).status, 502);
+  }
 });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bookmark, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
+import Live,{type Trip} from "./Live";
 import { locate } from "./location";
 import Navigation,{type Controls} from "./Navigation";
 import Account from "../auth/Account";
@@ -27,6 +28,11 @@ export default function Explorer() {
   const engine = useRef<ReturnType<typeof createMap>|null>(null);
   const pendingView=useRef<{zoom:number;bearing:number}|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [live,setLive]=useState<{trip?:Trip}|null>(null);
+  const [proposal,propose]=useState<Trip|null>(null);
+  const [notice,setNotice] = useState("");
+  const [busy,setBusy] = useState(false);
+  const oneShot=useRef(0);
   const nav=useRef<Controls>(null);
   const account=useRef<()=>void>(null);
   const trigger=useRef<HTMLElement|null>(null);
@@ -45,6 +51,9 @@ export default function Explorer() {
   }
   function clearPrivate(){
     clearTimeout(expiry.current);
+    setLive(null);propose(null);dialog.current?.close();
+    oneShot.current++;setBusy(false);setNotice("");
+    engine.current?.clearPosition();
     session.current=null;
     if(privateView.current){
       nav.current?.reset();
@@ -81,12 +90,10 @@ export default function Explorer() {
   const [center,setCenter] = useState(initial);
 
   const [status,setStatus] = useState("Loading map…");
-  const [notice,setNotice] = useState("");
   const [full,setFull] = useState<boolean|null>(null);
-  const [busy,setBusy] = useState(false);
 
   function clear() {
-    engine.current?.clearPosition();
+    if(!live)engine.current?.clearPosition();
     setNotice("");
   }
 
@@ -124,27 +131,37 @@ export default function Explorer() {
 
   async function findMe() {
     dialog.current?.close();
+    const attempt=++oneShot.current;
     setBusy(true);
     nav.current?.reset();
     clear();
     try {
       const {coords}=await locate();
+      if(!engine.current||attempt!==oneShot.current||document.hidden)return;
       if(Math.abs(coords.latitude)>85.051129) throw new Error("Outside this map’s latitude range.");
       engine.current?.position(coords);
       setNotice(`Device location · accurate to about ${Math.ceil(coords.accuracy)} m`);
     } catch(error) {
-      setNotice(error instanceof Error && error.constructor===Error ? error.message : "Location unavailable.");
-    } finally {setBusy(false)}
+      if(attempt===oneShot.current)setNotice(error instanceof Error && error.constructor===Error ? error.message : "Location unavailable.");
+    } finally {if(attempt===oneShot.current)setBusy(false)}
   }
 
+  function begin(trip?:Trip){
+    dialog.current?.close();propose(null);
+    oneShot.current++;setBusy(false);setNotice("");
+    engine.current?.clearPosition();
+    if(trip){nav.current?.reset();engine.current?.route(null)}
+    setLive({trip});
+  }
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
-    <Navigation save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
+    {live&&<Live key={live.trip?"guidance":"location"} engine={engine} trip={live.trip} stop={message=>{setLive(null);setNotice(message??"")}}/>}
+    {!live?.trip&&<Navigation navigate={(destination,mode)=>{propose({destination,mode});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
-    }}/>
+    }}/>}
     <div className="appearance flex gap-3">
-      <button className="surface mode saved-trigger flex items-center gap-2" aria-label="Saved places" aria-haspopup="dialog" title="Saved places" onClick={()=>openDrawer(null)}><Bookmark/><span>Saved</span></button>
+      {!live?.trip&&<button className="surface mode saved-trigger flex items-center gap-2" aria-label="Saved places" aria-haspopup="dialog" title="Saved places" onClick={()=>openDrawer(null)}><Bookmark/><span>Saved</span></button>}
       <Account ref={account} camera={()=>{
         const map=engine.current?.map;
         return map?{zoom:map.getZoom(),bearing:map.getBearing()}:undefined;
@@ -167,11 +184,11 @@ export default function Explorer() {
       </Tool></div>
       <div className="surface"><Tool label="Zoom in" action={()=>engine.current?.map.zoomIn()}><Plus/></Tool>
         <Tool label="Zoom out" action={()=>engine.current?.map.zoomOut()}><Minus/></Tool></div>
-      <div className="surface"><Tool label="Locate me" accent action={()=>{if(!busy)dialog.current?.showModal()}}><LocateFixed/></Tool></div>
+      {!live&&<div className="surface"><Tool label="Locate me" accent action={()=>{if(!busy){propose(null);dialog.current?.showModal()}}}><LocateFixed/></Tool></div>}
     </div>
-    <button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>nav.current?.pick(center)}>
+    {!live&&<button className="surface readout flex items-center gap-2" title="Select map center" aria-label={`Select map center ${format(center)}`} onClick={()=>nav.current?.pick(center)}>
       <Crosshair size={16}/>{format(center)}
-    </button>
+    </button>}
     <section className="messages grid gap-2" aria-live="polite">
       {status && <div className="surface message">{status}{status!=="Loading map…"&&<button onClick={()=>window.location.reload()}>Reload</button>}</div>}
       {(notice||busy) && <div className="surface message">
@@ -185,10 +202,16 @@ export default function Explorer() {
         if(!id)privateView.current=true;
         nav.current?.updateSaved(id,place);
       }}/>}
-    <dialog ref={dialog} aria-labelledby="location-title">
-      <LocateFixed size={30}/><h2 id="location-title">Use your location?</h2>
-      <p>Show your position and accuracy once. The map starts at a preset region. Your position stays in this tab; OpenFreeMap receives tile requests for the area you view.</p>
-      <div className="flex justify-end gap-3"><button onClick={()=>dialog.current?.close()}>Cancel</button><button className="accent" onClick={findMe}>Locate me</button></div>
+    <dialog ref={dialog} className="gps-consent" aria-labelledby="location-title" onCancel={()=>propose(null)}>
+      <LocateFixed size={30}/><h2 id="location-title">{proposal?"Navigate from your location?":"Use your location?"}</h2>
+      <p>{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:
+      <>Check your position once or follow it live. Location alone sends no coordinates to Geoapify.</>}</p>
+      <p>OpenFreeMap receives tile requests for the area you view. Live GPS stops when you leave this tab. SkillMap keeps no movement history.</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button onClick={()=>{dialog.current?.close();propose(null)}}>Cancel</button>
+        {!proposal&&<button onClick={findMe}>Locate me</button>}
+        <button className="accent" onClick={()=>begin(proposal??undefined)}>{proposal?"Start guidance":"Start live location"}</button>
+      </div>
     </dialog>
   </main>;
 }

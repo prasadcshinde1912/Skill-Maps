@@ -62,7 +62,8 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
   const dot = document.createElement("div");
   dot.className = "position";
   dot.setAttribute("aria-label","Device location");
-  const device = new Marker({element:dot});
+  const device = new Marker({element:dot,rotationAlignment:"map"});
+  let positioned=false;
   let fix: GeolocationCoordinates | undefined;
   function radius() {
     if (!fix) return;
@@ -111,10 +112,10 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
       if(point) start.setLngLat(point).addTo(map);
       else start.remove();
     },
-    route(next:Route|null){
+    route(next:Route|null,fit=true){
       route=next;
       draw();
-      if(!next)return;
+      if(!next||!fit)return;
       const bounds=new LngLatBounds();
       for(const line of next.geometry.coordinates) for(const p of line) bounds.extend(p);
       const panel=container.parentElement?.querySelector(".planner")?.getBoundingClientRect();
@@ -127,19 +128,34 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
     },
     clearPosition() {
       fix=undefined;
+      positioned=false;
+      dot.classList.remove("heading");
       device.remove();
+      device.setRotation(0).setLngLat(initial);
     },
     pin(p:Point|null, focus=false) {
       if(!p) return selection.remove();
       selection.setLngLat(p).addTo(map);
       if(focus) fly(p);
     },
-    position(coords:GeolocationCoordinates) {
+    follow(first=false,guiding=false){
+      if(!fix)return;
+      const portrait=container.clientHeight>=container.clientWidth;
+      const offset:Point=portrait?[0,guiding?Math.min(105,container.clientHeight*.17):-45]
+        :guiding&&container.clientWidth<900?[container.clientWidth*.18,0]:[0,0];
+      map.easeTo({center:[fix.longitude,fix.latitude],offset,zoom:first?Math.max(16,map.getZoom()):map.getZoom(),duration:400});
+    },
+    position(coords:GeolocationCoordinates,once=true) {
       fix=coords;
       const point:Point=[coords.longitude,coords.latitude];
-      device.setLngLat(point).addTo(map);
+      const heading=coords.heading;
+      const valid=heading!==null && Number.isFinite(heading) && heading>=0 && heading<360 && coords.speed!==0;
+      dot.classList.toggle("heading",valid);
+      device.setRotation(valid?heading:0);
+      device.setLngLat(point);
+      if(!positioned){device.addTo(map);positioned=true}
       radius();
-      fly(point);
+      if(once)fly(point);
     },
     destroy() {
       clearTimeout(timer);

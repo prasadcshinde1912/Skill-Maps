@@ -1,4 +1,5 @@
 import { candidates, rankPlaces, shorterQuery } from "./relevance.ts";
+import { metres, type Step } from "./guidance.ts";
 import { z } from "zod";
 import type { Point } from "./config";
 import type { openBudget } from "./budget";
@@ -6,6 +7,7 @@ import type { openBudget } from "./budget";
 export type Place = { name: string; address: string; point: Point; approximate?: boolean };
 export type Mode = "drive" | "walk" | "bicycle";
 export type Route = {
+  steps?: Step[];
   distance: number;
   time: number;
   geometry: { type: "MultiLineString"; coordinates: Point[][] };
@@ -29,13 +31,58 @@ const input = z.union([
     mode: z.enum(["drive", "walk", "bicycle"]),
   }),
 ]);
+const distance = z.number().positive().max(50000000);
+const duration = z.number().positive().max(31536000);
+const leg = z.object({
+  distance,
+  time: duration,
+  steps: z
+    .array(
+      z.object({
+        distance: z.number().nonnegative().max(50000000),
+        time: z.number().nonnegative().max(31536000),
+        from_index: z.int().nonnegative(),
+        to_index: z.int().nonnegative(),
+        instruction: z.object({
+          text: z
+            .string()
+            .trim()
+            .min(1)
+            .max(1500)
+            .regex(/^[^\p{Cc}]+$/u),
+          type: z.string().max(80).optional(),
+        }),
+      }),
+    )
+    .min(1)
+    .max(4000),
+});
+function validSteps(steps: Step[], line: Point[], total: number, seconds: number) {
+  let cursor = 0,
+    meters = 0,
+    time = 0;
+  for (const [i, step] of steps.entries()) {
+    if (step.from_index !== cursor || step.to_index < cursor || step.to_index >= line.length) return false;
+    if (step.to_index === cursor && (i !== steps.length - 1 || step.distance !== 0 || step.time !== 0))
+      return false;
+    cursor = step.to_index;
+    meters += step.distance;
+    time += step.time;
+  }
+  return (
+    cursor === line.length - 1 &&
+    Math.abs(meters - total) <= Math.max(3, total * 0.03) &&
+    Math.abs(time - seconds) <= Math.max(5, seconds * 0.05)
+  );
+}
 const routes = z.object({
   features: z
     .array(
       z.object({
         properties: z.object({
-          distance: z.number().positive(),
-          time: z.number().positive(),
+          distance,
+          time: duration,
+          legs: z.array(leg).length(1).optional(),
           distance_units: z.literal("meters").optional(),
           mode: z.string(),
         }),
@@ -91,6 +138,8 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
       mode: query.mode,
       waypoints: [query.from, query.to].map(waypoint).join("|"),
       units: "metric",
+      details: "instruction_details",
+      lang: "en",
       format: "geojson",
     }).toString();
   } else {
@@ -135,7 +184,19 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
     const { distance, time, mode } = feature.properties;
     if (mode !== query.mode) return reply({}, 502);
     settle(distance);
-    return reply({ distance, time, geometry: feature.geometry } satisfies Route);
+    const line = feature.geometry.coordinates[0];
+    const legData = feature.properties.legs?.[0];
+    let length = 0;
+    for (let i = 1; i < line.length; i++) length += metres(line[i - 1], line[i]);
+    if (!length || length > distance * 1.5 + 20 || length < distance * 0.5 - 20) return reply({}, 502);
+    if (
+      legData &&
+      (Math.abs(legData.distance - distance) > 2 ||
+        Math.abs(legData.time - time) > 2 ||
+        !validSteps(legData.steps, line, distance, time))
+    )
+      return reply({}, 502);
+    return reply({ distance, time, geometry: feature.geometry, steps: legData?.steps } satisfies Route);
   } catch {
     return reply({}, 502);
   }

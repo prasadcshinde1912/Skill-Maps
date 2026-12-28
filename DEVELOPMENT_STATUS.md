@@ -1,5 +1,17 @@
 # SkillMap checkpoint — 2026-12-28
 
+## Foreground GPS and 2D turn guidance — beta
+
+Built on `664cb2b`. Locate me retains one-shot positioning and adds an explicit live watch with reported accuracy, optional measured heading, pause, recenter and stop. For a selected destination or Favorite, open Directions, select a mode, choose Start navigation and confirm the location disclosure. Guidance uses current coordinates even if a preview origin was selected. The single existing MapLibre canvas and reusable route layers remain in use. No new dependency, hosted database operation or migration in this milestone.
+
+[Guidance behavior and privacy](docs/architecture.md#foreground-navigation-beta) describe server validation, geometry projection, ETA, arrival and deviation thresholds. Live location alone does not send positions to Geoapify. Guidance shares only the current point and destination for route requests. Up to four requests per guidance session, including retries, with a 60-second automatic reroute cooldown and shared credit admission. Leaving the visible tab stops GPS. There is no movement log, background guidance or live traffic.
+
+**Public landmark check.** Three budgeted Geoapify requests from the Eiffel Tower to the Arc de Triomphe returned HTTP 200 through the server handler. Walk returned 37 steps and 220 geometry points, bicycle 12 steps and 182 points, drive 7 steps and 133 points. No device GPS or private address was used. These verify the returned data format and validation, not navigation accuracy on the ground.
+
+**Local checks.** Sequential lint, typecheck, tests, production build and source/browser secret pattern scan passed. 34 local tests passed. Native PostgreSQL concurrency skipped because initdb is unavailable. Synthetic tests cover invalid step ranges, malformed totals, projection, interpolation, accuracy and jitter. All 16 production preview tests passed in one Chromium worker with private settings masked. The preview was stopped. Six GPS browser checks used synthetic samples and mocked routing, including moving fixes with and without heading, stale and weak fixes, permission denial, pause/recenter, end and arrival, a Favorite, cancellation, network failure, cooldown and session ceiling, tab hiding and session invalidation.
+
+**Remaining checks.** Test on physical HTTPS devices with consent before relying on the beta. Check sensor heading, browser permission changes, real GPS jitter, overpasses, loops, weak reception, battery use, thermal load and browser lifecycle behavior. ETA uses provider time and projected step progress. It may be inaccurate after stops or speed changes. The nearest route segment can be ambiguous and the route may end short of the chosen destination. Verify that deployment telemetry excludes request bodies and outbound URLs. No nearby discovery or Indian address fallback work.
+
 ## Saved Places — local review
 
 Built on `64e554f`. Use the star on a selected search result or map pin to review its label and confirm saving. Open **Saved** to see Favorites, open a pin, rename it, remove it with confirmation or set a route endpoint. The drawer loads on demand, uses the existing map, supports keyboard and touch and respects reduced motion. No new dependency. No campus directory or expert discovery work.

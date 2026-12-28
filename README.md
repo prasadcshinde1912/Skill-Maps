@@ -4,7 +4,9 @@
 
 [Developer portfolio](https://prasadshinde.pages.dev/) · [SkillMeet beta](https://skillmeet.prasadcshinde1912.workers.dev/)
 
-Standalone 2D map viewer for the SkillSwaps ecosystem. Opens on Pune, India by default. Explore with touch, mouse, trackpad or the focused map's arrow and +/- keys. Select a point by tapping, clicking, selecting the center readout or entering **latitude, longitude**. The logo returns to the starting region. Locate me requests one device fix after confirmation. Dismiss the result to remove the marker.
+Standalone 2D map viewer for the SkillSwaps ecosystem. Opens on Pune, India by default. Explore with touch, mouse, trackpad or the focused map's arrow and +/- keys. Select a point by tapping, clicking, selecting the center readout or entering **latitude, longitude**. The logo returns to the starting region. **Locate me** offers a one-time fix or foreground live location. Use **Pause follow** to explore and **Recenter** to resume. Leaving the visible tab stops live location.
+
+**2D guidance beta** — choose a place or Favorite, open Directions, choose Drive, Walk or Cycle and select **Start navigation**. Confirm to use the current device location instead of the preview origin. SkillMap sends the current coordinates and destination to Geoapify for routing and limited reroutes. The estimate excludes live traffic. Follow real signs and conditions. Use **End navigation** to stop and return to the starting region. Physical-device testing is pending.
 
 With [Geoapify configured](docs/architecture.md#named-places-and-directions), type a name or address, select a suggestion with the arrow keys and Enter, or submit to search. Use Directions to select two endpoints by search, coordinates or map clicks. Search text and routing endpoints go to Geoapify.
 

@@ -36,7 +36,7 @@ function summary({ time, distance }: Route) {
     duration + " · " + (distance < 1000 ? Math.round(distance) + " m" : (distance / 1000).toFixed(1) + " km")
   );
 }
-async function request<T>(body: object, signal: AbortSignal): Promise<T> {
+export async function request<T>(body: object, signal: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch("/api/navigation", {
@@ -74,12 +74,14 @@ export default function Navigation({
   clear,
   home,
   save,
+  navigate,
 }: {
   ref: Ref<Controls>;
   engine: RefObject<ReturnType<typeof createMap> | null>;
   clear: () => void;
   home: () => void;
   save: (place: Place) => void;
+  navigate: (destination: Place, mode: Mode) => void;
 }) {
   const [planning, plan] = useState(false);
   const [from, start] = useState<Place | null>(null);
@@ -533,6 +535,11 @@ export default function Navigation({
               </p>
             )}
           </div>
+          {planning && to && !suggestions && (
+            <button className="begin-trip accent" onClick={() => navigate(to, mode)}>
+              <Milestone size={18} /> Start navigation
+            </button>
+          )}
         </div>
       )}
     </>
