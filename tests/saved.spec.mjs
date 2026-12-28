@@ -165,6 +165,15 @@ test("real local session and Favorites handlers across desktop, touch and logout
     await expect(page.locator(".place-info")).toContainText("Approximate match");
     await button("Saved places").tap();
     await expect(button("Open Fixture landmark on map")).toBeVisible();
+    await button("Close saved places").tap();
+    await input.fill("39J49LL8T4");
+    await input.press("Enter");
+    await button("Use this pin").tap();
+    await button("Save to Favorites").tap();
+    await button("Save favorite").tap();
+    await button("Open DIGIPIN 39J49LL8T4 on map").tap();
+    await expect(page.locator(".place-info")).toContainText("Grid center · 28.62279, 77.21305");
+    await button("Saved places").tap();
     // Signal the same event another tab sends after signing into a different account.
     await page.evaluate(() => {
       const channel = new BroadcastChannel("skillmap-session");

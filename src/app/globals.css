@@ -171,3 +171,8 @@ footer span {white-space:nowrap}
  .place-info>div {flex-basis:100%}
  .place-info button:last-child {margin-left:auto}
 }
+
+/* Leave room to position a pin below a compact area preview. */
+.planner .review {position:relative;padding-right:46px}
+.planner .review button:last-child {position:absolute;top:4px;right:8px}
+.planner .review small+small {margin-top:6px;color:inherit}

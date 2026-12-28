@@ -1,3 +1,4 @@
+import { digipinInput } from "./digipin";
 import { useState, useEffect, useRef, useImperativeHandle, type Ref, type RefObject } from "react";
 import {
   ArrowDownUp,
@@ -17,6 +18,18 @@ import type { Place, Route, Mode } from "./navigation";
 import type { Favorite } from "../saved/Drawer";
 import type { createMap } from "./engine";
 
+function accuracy(place: Place) {
+  switch (place.precision) {
+    case "address":
+      return "Exact address";
+    case "area":
+      return "Approximate locality";
+    case "nearby":
+      return "Approximate landmark";
+    default:
+      return place.approximate ? "Approximate match" : "";
+  }
+}
 const modes = [
   ["drive", "Drive", Car],
   ["walk", "Walk", Footprints],
@@ -52,8 +65,9 @@ export async function request<T>(body: object, signal: AbortSignal): Promise<T> 
   const data = await response.json().catch(() => null);
   if (!data) throw new Error("Service unavailable. Try again later.");
   if (!response.ok) {
+    if (response.status === 400) throw new Error("Check the address, PIN code or coordinates.");
     if (data.error === "unconfigured")
-      throw new Error("Geoapify isn’t configured. You can still use coordinates.");
+      throw new Error("Geoapify isn’t configured. You can still use coordinates or a DIGIPIN.");
     if (response.status === 429) throw new Error("Request limit reached. Try again later.");
     if (data.error === "missing") throw new Error("No route found. Try another mode.");
     throw new Error("Service unavailable. Try again later.");
@@ -89,6 +103,7 @@ export default function Navigation({
   const [mode, travel] = useState<Mode>("drive");
   const [field, focus] = useState<Field>("to");
   const [text, type] = useState("");
+  const [review, inspect] = useState<Place | null>(null);
   const [results, list] = useState<Place[]>([]);
   const [active, highlight] = useState(-1);
   const [feedback, say] = useState("");
@@ -102,6 +117,11 @@ export default function Navigation({
   const inputs = useRef<Record<Field, HTMLInputElement | null>>({ from: null, to: null });
   const selected = field === "to" ? to : from;
   function cancel() {
+    if (review) {
+      if (field === "from") engine.current?.origin(null);
+      else engine.current?.pin(null);
+      inspect(null);
+    }
     clearTimeout(timer.current);
     pending.current?.abort();
     list([]);
@@ -186,8 +206,26 @@ export default function Navigation({
     if (fly && (!planning || !(origin ? to : from)))
       engine.current?.map.flyTo({ center: place.point, zoom: 15, duration: 850 });
   }
+  function preview(place: Place, fly = true) {
+    const area = place.precision === "area" || place.precision === "nearby";
+    cancel();
+    clear();
+    inputs.current[field]?.blur();
+    inspect(place);
+    if (!area) {
+      if (field === "from") engine.current?.origin(place.point);
+      else engine.current?.pin(place.point);
+    }
+    if (fly) engine.current?.map.flyTo({ center: place.point, zoom: area ? 14 : 18, duration: 800 });
+  }
+  function selectResult(place: Place) {
+    if (place.precision && place.precision !== "address") preview(place);
+    else choose(place);
+  }
   function pick(point: Point, fly = false) {
-    choose({ name: "Selected point", address: format(point), point }, fly);
+    const place = { name: "Selected point", address: format(point), point };
+    if (review && !fly) preview(place, false);
+    else choose(place, fly);
   }
   useImperativeHandle(ref, () => ({
     pick,
@@ -235,6 +273,20 @@ export default function Navigation({
       if (submit) say("Enter latitude, longitude within map bounds.");
       return;
     }
+    const grid = digipinInput(query);
+    if (grid) {
+      if (grid.point) {
+        const pin: Place = {
+          name: "DIGIPIN " + grid.code,
+          address: "Grid center · " + format(grid.point),
+          point: grid.point,
+          precision: "digipin",
+        };
+        if (submit) preview(pin);
+        else list([pin]);
+      } else say("Invalid DIGIPIN. Use 10 symbols from 2–9 or C, F, J, K, L, M, P, T.");
+      return;
+    }
     if (query.length < 3) {
       if (submit) say("Enter at least 3 characters.");
       return;
@@ -249,7 +301,12 @@ export default function Navigation({
       );
       if (controller.signal.aborted) return;
       list(data.results);
-      say(data.results.length ? "" : "No matching place found. Try a more specific name, street or city.");
+      say(
+        data.results.length
+          ? ""
+          : "No matching place found. Try a more specific name, street or city. " +
+              (submit ? "Tap the map to drop a pin." : "Press Enter to search or tap the map to drop a pin."),
+      );
     } catch (error) {
       if (!controller.signal.aborted) say((error as Error).message);
     }
@@ -274,7 +331,7 @@ export default function Navigation({
       ? id === "from"
         ? "Starting point"
         : "Destination"
-      : "Search places, addresses or coordinates";
+      : "Search places, addresses, coordinates or DIGIPIN";
     const open = field === id && results.length > 0;
     return (
       <div className={"entry " + (planning && id === field ? "current" : "")}>
@@ -296,7 +353,7 @@ export default function Navigation({
           title={place?.address}
           autoComplete="off"
           maxLength={160}
-          placeholder={planning ? label : "Search places"}
+          placeholder={planning ? label : "Place, address or DIGIPIN"}
           onFocus={(e) => {
             if (field !== id) {
               cancel();
@@ -325,7 +382,7 @@ export default function Navigation({
             }
             if (e.key === "Enter") {
               e.preventDefault();
-              if (open && active >= 0) choose(results[active]);
+              if (open && active >= 0) selectResult(results[active]);
               else if (!place) void search(text, true);
             }
           }}
@@ -351,7 +408,8 @@ export default function Navigation({
     focus("from");
     frame.current = requestAnimationFrame(() => inputs.current.from?.focus());
   }
-  const suggestions = results.length > 0 || feedback;
+  const suggestions = results.length > 0 || feedback || !!review;
+  const needsPin = review?.precision === "area" || review?.precision === "nearby";
   return (
     <>
       <header className="surface bar flex items-center">
@@ -460,13 +518,13 @@ export default function Navigation({
                   id={"place-" + index}
                   key={index}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(place)}
+                  onClick={() => selectResult(place)}
                 >
                   <MapPin size={20} />
                   <div>
                     <strong>{place.name}</strong>
                     <small>
-                      {place.approximate && <b>Approximate match · </b>}
+                      {accuracy(place) && <b>{accuracy(place)} · </b>}
                       {place.address}
                     </small>
                   </div>
@@ -481,12 +539,42 @@ export default function Navigation({
               </span>
             )}
             {feedback && <p>{feedback}</p>}
+            {review && (
+              <div className="place-info review">
+                <div>
+                  <strong>{review.name}</strong>
+                  <small>
+                    {accuracy(review) && <b>{accuracy(review)} · </b>}
+                    {review.address}
+                  </small>
+                  <small>
+                    {needsPin
+                      ? "Tap the map or select the map center to place your pin."
+                      : "Check the pin or tap the map to adjust it."}
+                  </small>
+                </div>
+                {!needsPin && (
+                  <button className="accent" onClick={() => choose(review, false)}>
+                    Use this pin
+                  </button>
+                )}
+                <button
+                  aria-label="Cancel pin review"
+                  onClick={() => {
+                    cancel();
+                    inputs.current[field]?.focus();
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            )}
             {!planning && to && (
               <div className="place-info">
                 <div>
                   <strong>{to.name}</strong>
                   <small>
-                    {to.approximate && <b>Approximate match · </b>}
+                    {accuracy(to) && <b>{accuracy(to)} · </b>}
                     {to.address}
                   </small>
                 </div>

@@ -424,3 +424,157 @@ test("single-leg guidance validates step continuity, geometry, times and distanc
     assert.equal((await send(f)).status, 502);
   }
 });
+
+import { decodeDigipin, digipinInput } from "../src/map/digipin.ts";
+import { addressPlan, normalizeAddress } from "../src/map/address.ts";
+
+test("India Post reference examples decode locally in longitude, latitude order", async () => {
+  // https://github.com/INDIAPOST-gov/digipin README and technical document p. 8 (Dak Bhawan).
+  assert.deepEqual(decodeDigipin("4P3JK852C9"), [77.594584, 12.971601]);
+  for (const [code, lon, lat] of [
+    ["4T396F42L7", 80.20264269, 13.11179621],
+    ["39J49LL8T4", 77.213033, 28.622788],
+  ]) {
+    const [x, y] = decodeDigipin(code);
+    assert.ok(Math.max(Math.abs(lon - x), Math.abs(lat - y)) <= 18 / 4 ** 10 + 0.0000005);
+  }
+  assert.deepEqual(digipinInput("DIGIPIN: 39j 49l l8t4").point, [77.213049, 28.622793]);
+  assert.deepEqual(digipinInput("39J-49L-L8T4").point, decodeDigipin("39J49LL8T4"));
+  assert.equal(digipinInput("234 567"), null);
+  for (const bad of ["39J49LL8T0", "39J49LL8T", "39J49LL8T45", "39J49LL8T!"])
+    assert.equal(decodeDigipin(bad), null);
+  for (const text of ["39J49LL8T4", "39J49LL8T0", "DIGIPIN bad"]) {
+    const response = await run({ ...search, text }, null, {
+      reserve: () => assert.fail("provider admission"),
+    });
+    assert.equal(response.status, 400);
+  }
+});
+
+test("common number, street, society, village and PIN variants normalize consistently", () => {
+  assert.equal(
+    normalizeAddress("S.No. ४५ / २ ; Sample C.H.S., Poona - PIN: ४११ ०४५"),
+    "Survey 45/2, Sample housing society, pune 411045",
+  );
+  assert.equal(
+    normalizeAddress("Nr. Main Rd., Vill. Elm, Tal. Maple, Dist. Bangalore"),
+    "near Main road, village Elm, taluka Maple, district bengaluru",
+  );
+  for (const [input, kind, number] of [
+    ["H.No. 12A", "house", "12a"],
+    ["Plot no: B-42", "plot", "b-42"],
+    ["Sy No 1/3", "survey", "1/3"],
+    ["C.T.S. 54", "cts", "54"],
+    ["Gat No. 9", "gat", "9"],
+  ])
+    assert.deepEqual(addressPlan(input).numbers, [{ kind, number }]);
+});
+test("only complete high confidence buildings establish exact numbered addresses", async () => {
+  const building = place("House 12A", "Pune", {
+    result_type: "building",
+    street: "Example Road",
+    housenumber: "12A",
+    postcode: "411045",
+    country_code: "in",
+    rank: { confidence_building_level: 1, match_type: "full_match" },
+  });
+  const q = "H.No. 12A, Example Rd., Pune 411-045";
+  assert.equal((await lookup(q, [building]))[0].precision, "address");
+  for (const conflict of [
+    { housenumber: "12A/2" },
+    { city: "Mumbai" },
+    { postcode: "411001" },
+    { result_type: "street" },
+    { rank: { confidence: 1, match_type: "match_by_street" } },
+    { rank: { confidence: 0.4, match_type: "full_match" } },
+  ])
+    assert.deepEqual(await lookup(q, [{ ...building, ...conflict }]), []);
+  for (const name of ["Survey 12A", "Plot 12A"]) {
+    assert.deepEqual(await lookup(name + ", Pune", [building]), []);
+    assert.equal(
+      (await lookup(name + ", Pune", [{ ...building, name, housenumber: null }]))[0].precision,
+      "address",
+    );
+  }
+});
+test("area and landmark precision, PIN evidence and exclusion of unrelated facilities", async () => {
+  const area = place("Sampleton", "Pune", { result_type: "suburb", postcode: "411045", country_code: "in" });
+  assert.equal((await lookup("Vill. Sampleton, Dist. Pune", [area]))[0].precision, "area");
+  assert.equal((await lookup("Opp. Sample Museum, Pune", [place("Sample Museum")]))[0].precision, "nearby");
+  assert.deepEqual(await lookup("Sample CHS Pune", [place("Sample Hospital")]), []);
+  assert.equal(
+    (await lookup("Sample CHS Pune", [place("Sample Housing Society")]))[0].name,
+    "Sample Housing Society",
+  );
+  const postal = { ...area, name: "411045", result_type: "postcode" };
+  const hits = await lookup("PIN code 411 045", [
+    area,
+    postal,
+    { ...postal, country_code: "us" },
+    { ...postal, postcode: "411001" },
+  ]);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].precision, "area");
+  assert.equal(hits[0].approximate, true);
+});
+test("survey fallback is explicit, bounded, labelled and admitted per attempt", async () => {
+  const text = "Survey No. 99999/88, Synthetic Test CHS, Baner, Pune 411045";
+  for (const [action, limit] of [
+    ["autocomplete", 3],
+    ["search", 2],
+    ["search", 3],
+  ]) {
+    const calls = [];
+    let reservations = 0;
+    const response = await run(
+      { action, text },
+      (url) => {
+        calls.push(url.searchParams.get("text"));
+        return Response.json({
+          results: [
+            place("Baner", "Pune", { result_type: "suburb", postcode: "411045" }),
+            place("Baner Clinic", "Pune", { result_type: "amenity", postcode: "411045" }),
+          ],
+        });
+      },
+      { reserve: () => (++reservations <= limit ? () => {} : null) },
+    );
+    assert.deepEqual(
+      calls,
+      [
+        "Survey 99999/88, Synthetic Test housing society, Baner, Pune 411045",
+        "Synthetic Test housing society, Baner, Pune 411045",
+        "Baner, Pune 411045",
+      ].slice(0, action === "autocomplete" ? 1 : limit),
+    );
+    if (action === "autocomplete") assert.deepEqual((await response.json()).results, []);
+    else if (limit === 2) assert.equal(response.status, 429);
+    else
+      assert.deepEqual(
+        (await response.json()).results.map((r) => [r.name, r.precision, r.approximate]),
+        [["Baner", "area", true]],
+      );
+  }
+});
+
+test("unpunctuated and incomplete address queries broaden only on component boundaries", async () => {
+  assert.deepEqual(addressPlan("Flat 8 Sample CHS Example Park Poona 411045").broader, [
+    "Sample housing society Example Park pune 411045",
+    "Example Park pune 411045",
+  ]);
+  assert.deepEqual(addressPlan("Plot 32, Sample Colony, Example City, 411045").broader, [
+    "Sample Colony, Example City, 411045",
+    "Example City 411045",
+  ]);
+  assert.deepEqual(
+    await lookup("Plot 32", [
+      place("Plot 32", "Pune", {
+        result_type: "building",
+        rank: { match_type: "full_match", confidence: 1 },
+      }),
+    ]),
+    [],
+  );
+  assert.equal(digipinInput("39J49LL8T!").point, null);
+  assert.equal(digipinInput("39J49LL8T45").point, null);
+});

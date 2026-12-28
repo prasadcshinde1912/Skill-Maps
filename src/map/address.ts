@@ -1,0 +1,125 @@
+// Shared text normalization, never used to manufacture a display address.
+const variants = new Map(
+  Object.entries({
+    rd: "road",
+    ln: "lane",
+    nr: "near",
+    opp: "opposite",
+    bhnd: "behind",
+    vlg: "village",
+    vill: "village",
+    tal: "taluka",
+    tehsil: "taluka",
+    tahsil: "taluka",
+    dist: "district",
+    distt: "district",
+    soc: "society",
+    socy: "society",
+    hsg: "housing",
+    bldg: "building",
+    apt: "apartment",
+    apts: "apartments",
+    bangalore: "bengaluru",
+    bombay: "mumbai",
+    poona: "pune",
+    madras: "chennai",
+    calcutta: "kolkata",
+    gurgaon: "gurugram",
+  }),
+);
+const numbered =
+  /\b(survey|plot|house|flat|gat|khasra|khata|door|unit|site|cts|shop)\s+(?:no\s+)?([a-z]?\d+[a-z]?(?:[\/-][a-z0-9]+)*|[a-z]-\d+[a-z]?)\b/gi;
+const postal = /\b[1-9]\d{5}\b/;
+const context =
+  /\b(society|apartment[s]?|village|taluka|district|near|opposite|behind|landmark|sector|colony|india)\b/i;
+
+export function normalizeAddress(input: string) {
+  return input
+    .normalize("NFKC")
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(/[–—]/g, "-")
+    .replace(/[;|]+/g, ",")
+    .replace(/\b(?:pin\s*(?:code)?|postal\s*code)\s*[:#-]?\s*(?=\d)/gi, "")
+    .replace(/\b([1-9]\d{2})[\s-]+(\d{3})\b/g, "$1$2")
+    .replace(/^(?:no\.?|#)\s*(?=[a-z]?-?\d)/i, "House ")
+    .replace(/\bC\.\s*T\.\s*S\.?/gi, "CTS")
+    .replace(
+      /\b(?:s\.?\s*no|sy\.?\s*no|s\.?\s*number|survey\s*(?:no|number)|survey)\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi,
+      "Survey ",
+    )
+    .replace(/\b(?:h\.?\s*no|house\s*(?:no|number)|house)\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi, "House ")
+    .replace(
+      /\b(plot|gat|flat|khasra|khata|unit|site|door|shop|cts)\s*(?:number|no)?\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi,
+      "$1 ",
+    )
+    .replace(/\bC\.?\s*H\.?\s*S\b\.?/gi, "housing society")
+    .replace(/\bco[ -]?op(?:erative)?\b\.?/gi, "cooperative")
+    .replace(/\b[A-Za-z]+\b\.?/g, (word) => variants.get(word.replace(/\.$/, "").toLowerCase()) ?? word)
+    .replace(/(\d)\s+[-]\s+(?=[a-z]\b)/gi, "$1-")
+    .replace(/(\d)\s*\/\s*(?=[a-z0-9])/gi, "$1/")
+    .replace(/\s+[-–]\s+(?=\d{6}\b)/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/^[, ]+|[, ]+$/g, "")
+    .trim();
+}
+
+export function addressPlan(input: string) {
+  const text = normalizeAddress(input);
+  const pin = text.match(postal)?.[0];
+  const numbers = Array.from(text.matchAll(numbered), (m) => ({
+    kind: m[1].toLowerCase(),
+    number: m[2].toLowerCase(),
+  }));
+  const bare = /^(\d+[a-z]?(?:[\/-][a-z0-9]+)*)\b/i.exec(text)?.[1];
+  if (bare && bare !== pin) numbers.unshift({ kind: "house", number: bare.toLowerCase() });
+  const detailed = !!numbers.length || context.test(text) || !!pin;
+  const broader: string[] = [];
+  function add(query: string) {
+    const clean = query
+      .replace(/\s+/g, " ")
+      .replace(/(,\s*)+/g, ", ")
+      .replace(/^[, ]+|[, ]+$/g, "")
+      .trim();
+    if (
+      !/^india$/i.test(clean) &&
+      clean.length >= 3 &&
+      clean.length <= 200 &&
+      clean.toLowerCase() !== text.toLowerCase() &&
+      !broader.includes(clean)
+    )
+      broader.push(clean);
+  }
+  if (detailed) {
+    const stripped = (bare && bare !== pin ? text.slice(bare.length) : text)
+      .replace(numbered, " ")
+      .replace(/\b(?:near|behind|opposite|landmark|village|taluka|district)\b\s*:?/gi, " ");
+    add(stripped);
+    const chunks = stripped
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && !/^india$/i.test(s) && s !== pin);
+    if (chunks.length > 2) {
+      const tail = chunks.slice(-2);
+      if (pin && !tail.join(" ").includes(pin)) tail.push(pin);
+      add(tail.join(", "));
+    }
+
+    if (chunks.length === 1) {
+      // Without commas, use explicit component boundaries rather than guessing
+      // how many words belong to a society, road or locality name.
+      const after = text.split(
+        /\b(?:near|behind|opposite|landmark|village|society|apartments?|road|lane|colony)\b\s*:?/i,
+      );
+      if (after.length > 1) {
+        const suffix = after.at(-1)!.trim();
+        if (suffix) add(pin && !suffix.includes(pin) ? suffix + " " + pin : suffix);
+      }
+    }
+    if (chunks.length === 2 && pin && !chunks[1].includes(pin)) add(chunks[1] + " " + pin);
+    if (pin) add(pin);
+    else if (chunks.length >= 2) add(chunks.at(-1)!);
+  }
+  return { text, pin, numbers, detailed, broader: broader.slice(0, 2) };
+}
+export type AddressPlan = ReturnType<typeof addressPlan>;

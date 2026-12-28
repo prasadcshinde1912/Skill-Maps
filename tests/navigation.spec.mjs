@@ -108,3 +108,71 @@ test("no-match guidance and approximate full addresses survive keyboard selectio
   await expect(page.locator(".place-info")).toContainText("Approximate match");
   await expect(page.locator(".place-info")).toContainText(address);
 });
+
+for (const width of [1280, 375])
+  test("local DIGIPIN and manual confirmation before routing " + width, async ({ page }) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({ width, height: 760 });
+    const requests = [];
+    await page.route("**/api/navigation", (handler) => {
+      const q = handler.request().postDataJSON();
+      requests.push(q);
+      return handler.fulfill({
+        json:
+          q.action === "route"
+            ? {
+                time: 60,
+                distance: 500,
+                geometry: { type: "MultiLineString", coordinates: [[q.from, q.to]] },
+              }
+            : {
+                results: [
+                  {
+                    name: "Central area",
+                    address: "Synthetic District",
+                    point: [77.21, 28.62],
+                    precision: "area",
+                    approximate: true,
+                  },
+                ],
+              },
+      });
+    });
+    await page.goto(base);
+    await expect(page.locator(".messages")).toBeEmpty({ timeout: 25000 });
+    const input = page.getByRole("combobox");
+    await input.fill("39J49LL8T0");
+    await expect(page.getByText(/Invalid DIGIPIN/)).toBeVisible();
+    await input.fill("39J 49L L8T4");
+    await expect(page.getByRole("option")).toContainText("Grid center");
+    await input.press("ArrowDown");
+    await input.press("Enter");
+    const confirm = page.getByRole("button", { name: "Use this pin" });
+    await expect(confirm).toBeVisible();
+    await expect(page.getByLabel("Save to Favorites")).toHaveCount(0);
+    await page.getByLabel("Cancel pin review").click();
+    await expect(page.locator(".maplibregl-marker")).toHaveCount(0);
+    await input.fill("39J49LL8T4");
+    await input.press("Enter");
+    await confirm.tap();
+    await expect(page.getByLabel("Save to Favorites")).toBeVisible();
+    await page.locator(".place-info .accent").click();
+    expect(requests).toEqual([]);
+    await page.getByLabel("Starting point", { exact: true }).fill("Plot 99999, Synthetic District");
+    await page.getByRole("option", { name: /Approximate locality/ }).tap();
+    await expect(page.locator(".review")).toContainText("Tap the map");
+    await expect(page.locator(".maplibregl-marker")).toHaveCount(1);
+    await expect(confirm).toHaveCount(0);
+    await page.screenshot({ path: "test-results/area-" + width + ".png" });
+    await page.locator("canvas").tap({ position: { x: Math.round(width * 0.48), y: 480 } });
+    await expect(confirm).toBeVisible();
+    await page.waitForTimeout(350);
+    expect(requests.length).toBe(1);
+    await confirm.tap();
+    await expect(page.getByText(/1 min · 500 m/)).toBeVisible();
+    expect(requests.at(-1).to).toEqual([77.213049, 28.622793]);
+    expect(requests.at(-1).from).not.toEqual([77.21, 28.62]);
+    await page.getByRole("button", { name: "Start navigation" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Geoapify");
+    await expect(page.locator("canvas")).toHaveCount(1);
+  });

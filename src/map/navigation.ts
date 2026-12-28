@@ -1,10 +1,18 @@
+import { addressPlan } from "./address.ts";
+import { digipinInput } from "./digipin.ts";
 import { candidates, rankPlaces, shorterQuery } from "./relevance.ts";
 import { metres, type Step } from "./guidance.ts";
 import { z } from "zod";
 import type { Point } from "./config";
 import type { openBudget } from "./budget";
 
-export type Place = { name: string; address: string; point: Point; approximate?: boolean };
+export type Place = {
+  name: string;
+  address: string;
+  point: Point;
+  approximate?: boolean;
+  precision?: "area" | "address" | "nearby" | "digipin";
+};
 export type Mode = "drive" | "walk" | "bicycle";
 export type Route = {
   steps?: Step[];
@@ -130,6 +138,8 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
   if (!parsed.success) return reply({}, 400);
   const query = parsed.data;
   const routing = query.action === "route";
+  const plan = routing ? null : addressPlan(query.text);
+
   const url = new URL("https://api.geoapify.com/v1/" + (routing ? "routing" : "geocode/" + query.action));
   if (routing) {
     const waypoint = ([lng, lat]: Point) => lat + "," + lng;
@@ -144,17 +154,21 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
     }).toString();
   } else {
     url.search = new URLSearchParams({
-      text: query.text,
       limit: "6",
       format: "json",
       bias: "proximity:73.8567,18.5204|countrycode:in",
     }).toString();
   }
+  if (!routing && digipinInput(query.text)) return reply({}, 400);
   if (!key?.trim()) return reply({ error: "unconfigured" }, 503);
   url.searchParams.set("apiKey", key.trim());
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(10000)]);
     async function lookup() {
+      if (plan?.pin && url.searchParams.get("text") === plan.pin) {
+        url.searchParams.set("type", "postcode");
+        url.searchParams.set("filter", "countrycode:in");
+      }
       signal.throwIfAborted();
       const settle = reserve(routing);
       if (!settle) return reply({}, 429);
@@ -166,19 +180,30 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
       const data = await readJson(response.body, routing ? 4000000 : 100000);
       return { data, settle };
     }
+    if (!routing) {
+      if (!plan?.text || plan.text.length > 240 || /^0\d{5}$/.test(plan.text)) return reply({}, 400);
+      const auto = query.action === "autocomplete";
+      const shorter = plan.detailed ? undefined : shorterQuery(plan.text);
+      const retries = plan.detailed ? plan.broader : shorter ? [shorter] : [];
+      for (const text of [plan.text, ...(auto ? [] : retries)]) {
+        url.searchParams.set("text", text);
+        const attempt = await lookup();
+        if (attempt instanceof Response) return attempt;
+        const results = rankPlaces(
+          candidates(attempt.data),
+          plan.detailed ? text : plan.text,
+          auto,
+          text !== plan.text,
+          plan,
+        );
+        if (results.length) return reply({ results });
+      }
+      return reply({ results: [] });
+    }
+
     const first = await lookup();
     if (first instanceof Response) return first;
     const { data, settle } = first;
-    if (!routing) {
-      const results = rankPlaces(candidates(data), query.text, query.action === "autocomplete");
-      if (results.length || query.action === "autocomplete") return reply({ results });
-      const shorter = shorterQuery(query.text);
-      if (!shorter) return reply({ results });
-      url.searchParams.set("text", shorter);
-      const second = await lookup();
-      if (second instanceof Response) return second;
-      return reply({ results: rankPlaces(candidates(second.data), query.text, false, true) });
-    }
     const feature = routes.parse(data).features[0];
     if (!feature) return reply({ error: "missing" }, 404);
     const { distance, time, mode } = feature.properties;

@@ -1,8 +1,13 @@
+import { addressPlan, normalizeAddress, type AddressPlan } from "./address.ts";
 import { z } from "zod";
 import type { Place } from "./navigation";
 
 const label = z.string().trim().max(600).nullish();
 const candidate = z.object({
+  result_type: label,
+  village: label,
+  neighbourhood: label,
+  county: label,
   formatted: z.string().trim().min(1).max(600),
   name: label,
   address_line1: label,
@@ -22,6 +27,7 @@ const candidate = z.object({
   lon: z.number().min(-180).max(180),
   rank: z
     .object({
+      confidence_building_level: z.number().min(0).max(1).optional(),
       confidence: z.number().min(0).max(1).optional(),
       match_type: label,
     })
@@ -67,7 +73,7 @@ const abbreviations = new Map([
   ["ln", "lane"],
 ]);
 function tokens(value: string) {
-  const normalized = value
+  const normalized = normalizeAddress(value)
     .toLowerCase()
     .normalize("NFKD")
     .replace(/(\p{Script=Latin})\p{M}+/gu, "$1");
@@ -114,6 +120,9 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
       item.state_code,
       item.suburb,
       item.district,
+      item.village,
+      item.neighbourhood,
+      item.county,
       item.postcode,
     ].join(" "),
   );
@@ -256,11 +265,123 @@ function same(a: Match, b: Match) {
     a.formatted === b.formatted || Math.hypot((x - u) * Math.cos((y * Math.PI) / 180), y - v) * 111320 < 80
   );
 }
-export function rankPlaces(items: Candidate[], text: string, autocomplete: boolean, fallback = false) {
-  const query = important(tokens(text));
+const areas = new Set([
+  "postcode",
+  "locality",
+  "village",
+  "city",
+  "district",
+  "suburb",
+  "neighbourhood",
+  "county",
+  "state",
+  "country",
+  "street",
+]);
+const relations = new Set(["near", "opposite", "behind", "landmark", "village", "taluka", "district"]);
+
+function addressMatch(
+  item: Candidate,
+  plan: AddressPlan,
+  query: string[],
+  autocomplete: boolean,
+  fallback: boolean,
+) {
+  const area = areas.has(item.result_type ?? "");
+  if (plan.pin) {
+    const postcode = normalizeAddress(item.postcode || "");
+    if (postcode !== plan.pin) return;
+    // Only a standalone PIN is scoped to India. Other countries also use
+    // six-digit postal codes, so preserve explicit worldwide context.
+    if (
+      item.country_code &&
+      item.country_code.toLowerCase() !== "in" &&
+      (query.length === 1 || /\bindia\b/i.test(plan.text))
+    )
+      return;
+    if (query.length === 1 && query[0] === plan.pin && item.result_type !== "postcode") return;
+  }
+  if (!fallback && plan.numbers.length) {
+    // An incidental sector, subdivision or postal number cannot verify a building.
+    const line = [item.name, item.address_line1].filter(Boolean).join(", ");
+    const explicit = addressPlan(line).numbers;
+    const house = item.housenumber?.toLowerCase().trim();
+    if (
+      !plan.numbers.every(({ kind, number }) =>
+        kind === "house" && house
+          ? house === number
+          : explicit.some((n) => n.kind === kind && n.number === number),
+      )
+    )
+      return;
+    // A house number by itself cannot identify a building. A named venue
+    // with a matching street address can still be offered as a place.
+    if (!plan.pin && !/\p{L}/u.test(plan.broader[0] ?? "")) return;
+    if (/\b(near|opposite|behind|landmark)\b/i.test(plan.text)) return;
+    if ((!item.result_type || item.result_type === "amenity") && !plan.pin && /^\d/.test(plan.text))
+      return evaluate(item, query, autocomplete);
+    if (
+      item.result_type !== "building" ||
+      item.rank?.match_type !== "full_match" ||
+      (item.rank.confidence_building_level ?? item.rank.confidence ?? 0) < 0.9
+    )
+      return;
+    const evidence = tokens(
+      [
+        line,
+        item.street,
+        item.housenumber,
+        item.suburb,
+        item.neighbourhood,
+        item.village,
+        item.city,
+        item.district,
+        item.county,
+        item.state,
+        item.state_code,
+        item.country,
+        item.postcode,
+      ].join(" "),
+    );
+    if (!query.every((t) => t === "house" || evidence.includes(t))) return;
+    const match = evaluate(
+      item,
+      important(tokens(item.name || item.address_line1 || item.formatted.split(",")[0])),
+      false,
+    );
+    if (match) {
+      match.place.precision = "address";
+      return match;
+    }
+    return;
+  }
+  const match = evaluate(item, query, autocomplete);
+  if (!match || (fallback && plan.detailed && match.expanded)) return;
+  if (plan.detailed && !area && item.result_type) {
+    const locality = tokens([item.city, item.suburb, item.postcode, item.state, item.country].join(" "));
+    if (query.every((t) => locality.includes(t))) return;
+  }
+  if (area) {
+    match.place.precision = "area";
+    match.approximate = true;
+  } else if (plan.detailed && (fallback || /\b(near|opposite|behind|landmark)\b/i.test(plan.text))) {
+    match.place.precision = "nearby";
+    match.approximate = true;
+  }
+  return match;
+}
+
+export function rankPlaces(
+  items: Candidate[],
+  text: string,
+  autocomplete: boolean,
+  fallback = false,
+  plan: AddressPlan = addressPlan(text),
+) {
+  const query = important(tokens(text)).filter((t) => !plan.detailed || !relations.has(t));
   if (!query.length) return [];
   const matches = items
-    .map((item) => evaluate(item, query, autocomplete))
+    .map((item) => addressMatch(item, plan, query, autocomplete, fallback))
     .filter((m): m is Match => !!m)
     .sort((a, b) => b.score - a.score);
   // When a complete name exists, discard businesses that merely contain it.

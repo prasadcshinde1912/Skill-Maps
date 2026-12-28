@@ -1,5 +1,19 @@
 # SkillMap checkpoint — 2026-12-28
 
+## Indian address search and DIGIPIN
+
+Built on `2c3e459`. Search accepts survey, plot, house and unit identifiers, housing societies, landmark relations, localities, village and district terms, city variants and six-digit PINs. Autocomplete remains a single request. Explicit detailed searches can spend at most three shared credits, including the initial lookup. [Address matching and privacy](docs/architecture.md#indian-addresses-and-local-digipin-decoding) describes the confidence threshold, component matching, cancellation and privacy boundaries.
+
+**Using a result.** An exact address needs building-level evidence. Approximate areas and nearby landmarks only move the map. Tap a point or select the map center, adjust it and choose **Use this pin**. Alternatively paste a ten-symbol DIGIPIN, check its grid center and confirm it. Confirmed pins use the existing directions, foreground guidance consent and Favorites flows. DIGIPIN decoding runs locally without a key. No new dependency, service, database operation on Neon, schema change or additional map instance.
+
+**Real Geoapify checks.** Five budgeted server-side lookups across three searches, all HTTP 200. `411 001` returned the 411001 postal area in one request. `Shaniwar Wada, Pune 411001` returned Shaniwar Wada in one. The synthetic `S. No. 99999/88, Synthetic Test CHS, Baner, Pune 411045` returned no verified premises. The first two lookups included streets and conflicting postcodes. The third yielded Baner as an approximate locality. No real residence, device GPS or private route was used.
+
+**Local checks.** Sequential lint, typecheck, production build and source/browser secret pattern scan passed. 40 tests passed with one native PostgreSQL concurrency test skipped because initdb was unavailable. Coverage includes three India Post reference examples, ambiguous or invalid codes, wrong numbers, wrong PINs, abbreviation variants, comma-free addresses, unrelated businesses, fallback admission and cancellation. Exact numbered building matches were checked using synthetic provider fixtures.
+
+**Browser verification.** All 18 Chromium checks passed on the masked production preview with one worker. Desktop and mobile confirmed local decoding without a navigation request, invalid-code handling, cancellation, manual pin adjustment, route payloads and guidance consent. An isolated signed-in Better Auth and PGlite session saved and reopened a DIGIPIN Favorite. Tests used mocked routes and synthetic GPS alongside the live OpenFreeMap smoke test. Preview stopped.
+
+**Limitations.** Geoapify may lack premise numbers, society names or postcode metadata. A miss can still produce no eligible results. A postal area cannot establish a building location. A DIGIPIN identifies a grid cell and does not verify an entrance or road access. For further verification use published public facilities with independently known survey numbers, check regional scripts and confirm entrance selection on a physical device. Existing live guidance remains beta.
+
 ## Foreground GPS and 2D turn guidance — beta
 
 Built on `664cb2b`. Locate me retains one-shot positioning and adds an explicit live watch with reported accuracy, optional measured heading, pause, recenter and stop. For a selected destination or Favorite, open Directions, select a mode, choose Start navigation and confirm the location disclosure. Guidance uses current coordinates even if a preview origin was selected. The single existing MapLibre canvas and reusable route layers remain in use. No new dependency, hosted database operation or migration in this milestone.
