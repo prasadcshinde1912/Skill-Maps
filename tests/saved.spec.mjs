@@ -65,10 +65,16 @@ test("real local session and Favorites handlers across desktop, touch and logout
       password = "test in memory only";
     expect((await post("sign-up/email", { email, password, name: "Fixture" })).status).toBe(202);
     expect((await post("verify-email", { token: messages.at(-1).token })).status).toBe(200);
+    // Pace this long fixture once it approaches the real 15-request burst.
+    // The local gateway still enforces its original two-second refill.
+    let favoriteRequests = 0;
     // Route to the real handlers in this process. Nothing touches the hosted database.
     await page.route(/\/api\/(auth\/.*|favorites)$/, async (route) => {
       const request = route.request();
       const handler = request.url().endsWith("/favorites") ? saved : auth;
+      if (handler === saved && ++favoriteRequests > 14) {
+        await new Promise((resolve) => setTimeout(resolve, 2050));
+      }
       const response = await handler(
         new Request(request.url(), {
           headers: await request.allHeaders(),

@@ -1,0 +1,28 @@
+SkillMap Smart Transit • reviewed 28 December 2026
+Scheduled sample only. No live arrivals. Verify services and fares before travelling.
+Pune coverage is limited to auto estimates. Bus and Metro data are excluded
+pending verification of redistribution rights.
+
+Pune auto tariff from September 2026, as reported from Pune RTO/RTA announcements:
+https://www.punekarnews.in/pune-auto-ride-rs-3-luggage-fee-night-surcharge-and-new-meter-rules-explained/
+https://www.freepressjournal.in/amp/pune/25-night-surcharge-on-autos-from-midnight-to-5-am-in-pune-3-for-luggage
+
+International fixture • Helsinki, Finland
+© HSL 2026. GTFS supplied 26 December 2026, 06:50:36. Adapted under CC BY 4.0.
+https://www.hsl.fi/en/opendata
+https://creativecommons.org/licenses/by/4.0/
+https://dev.hsl.fi/gtfs/hsl.zip
+SHA-256 24dc997ef4cc195133f0a14b3c02d7bcd90a9cfe811d00f7992c2b940d2e97fa
+scripts/import-hsl.py selects HSL routes 20, M2, A, 4 and 19, compiles
+calendar exceptions into date masks, filters unused records and groups stop
+times into patterns. The sample does not cover the full HSL network.
+Adult single tickets bought in the app, based on A/B/C zones traversed:
+https://www.hsl.fi/en/tickets-and-fares/single-tickets/single-ticket-prices-in-the-hsl-area
+https://staticfiles.hsl.fi/globalassets/liput-ja-hinnat/lippujen-hinnat_a4_01012027_en-2-1.pdf
+HSL Trip Updates is catalogued only. No live arrivals or vehicle positions used.
+https://hsldevcom.github.io/gtfs_rt/
+
+Mobility Database discovery catalog (source licensing checked separately):
+https://mobilitydatabase.org/feeds/gtfs/mdb-865
+https://mobilitydatabase.org/feeds/gtfs/mdb-3137
+The PMPML listing points to a different packaging of the upstream dataset.

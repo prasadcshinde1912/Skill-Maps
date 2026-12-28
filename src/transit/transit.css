@@ -1,0 +1,186 @@
+.smart-tools,
+.transit {
+  --soft: color-mix(in srgb, var(--blue) 9%, var(--panel));
+  padding: 12px 16px;
+  font-size: 13px;
+}
+.smart-tools {
+  border-bottom: 1px solid var(--line);
+}
+.smart-tools > div,
+.sort-trips,
+.transit form,
+.journey {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.smart-tools > div:first-child {
+  font-size: 12px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.smart-tools a,
+.transit a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.smart-modes button,
+.sort-trips button,
+.transit form button {
+  min-height: 42px;
+  font-weight: 650;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  flex: 1;
+}
+.smart-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.smart-modes button[aria-pressed="true"],
+.sort-trips button[aria-pressed="true"],
+.transit .journey[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--blue);
+}
+.smart-modes button[aria-pressed="true"] {
+  border-color: var(--blue);
+}
+.transit form {
+  align-items: end;
+  margin-bottom: 9px;
+}
+.transit label {
+  font-weight: 650;
+  min-width: 0;
+  flex: 1;
+}
+.transit input {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  border: 1px solid var(--line);
+  padding: 0 6px;
+  border-radius: 10px;
+  font-size: 14px;
+  height: 42px;
+  margin-top: 4px;
+}
+.transit form button {
+  flex: none;
+  padding: 0 14px;
+}
+.transit small {
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 5px 0;
+}
+.sort-trips {
+  margin: 12px 0 6px;
+}
+.transit article {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+  margin: 9px 0;
+}
+.transit .journey {
+  padding: 10px;
+  width: 100%;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.journey > b {
+  text-align: right;
+  max-width: 42%;
+}
+.journey small {
+  font-weight: 500;
+  margin: 2px 0 0;
+}
+.transit article > div {
+  padding: 6px 12px 10px;
+}
+.transit summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--blue);
+  padding: 7px 0;
+}
+.transit .ride + .ride {
+  border-top: 1px solid var(--line);
+}
+.planner .transit ol {
+  max-height: 170px;
+  overflow: auto;
+  list-style: decimal inside;
+  overscroll-behavior: contain;
+}
+.planner .transit li {
+  cursor: default;
+  display: list-item;
+  padding: 6px;
+  background: none;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 835px), (max-height: 480px) {
+  .smart-tools,
+  .transit {
+    padding: 10px;
+  }
+  .smart-modes button {
+    font-size: 11px;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 4px 0;
+  }
+  .transit form {
+    flex-wrap: wrap;
+  }
+  .transit input {
+    font-size: 13px;
+  }
+}
+@media (max-width: 395px) {
+  .transit label {
+    flex-basis: 100%;
+  }
+  .transit form button {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .smart-modes button,
+  .sort-trips button,
+  .journey {
+    transition: background-color 0.15s ease;
+  }
+}
+.transit .map-toggle {
+  min-height: 40px;
+  font-weight: 650;
+  color: var(--blue);
+  width: 100%;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.planner:has(.map-toggle:only-child) .stops {
+  display: none;
+}
+.smart-modes:has(button:nth-child(5)) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.smart-modes:has(button:nth-child(5)) button {
+  flex-direction: column;
+  font-size: 11px;
+  gap: 1px;
+}

@@ -44,7 +44,7 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
   observer.observe(container);
   const selection = new Marker({color:"#2455ed"});
   const start = new Marker({color:"#07856f"});
-  let route:Route|null=null;
+  let route:Pick<Route,"geometry">|null=null;
   let ready=false;
   function draw(){
     if(!ready) return;
@@ -112,7 +112,7 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
       if(point) start.setLngLat(point).addTo(map);
       else start.remove();
     },
-    route(next:Route|null,fit=true){
+    route(next:Pick<Route,"geometry">|null,fit=true){
       route=next;
       draw();
       if(!next||!fit)return;

@@ -1,3 +1,4 @@
+import { providers } from "../src/transit/registry.ts";
 import {execFileSync} from "node:child_process";
 import {existsSync,readFileSync,readdirSync,lstatSync} from "node:fs";
 const git = (...args) => execFileSync("git",args,{encoding:"utf8"});
@@ -6,8 +7,18 @@ const ignored = git("ls-files","-ci","--exclude-standard");
 const secret = /-----BEGIN (?:\w+ )*PRIVATE KEY-----|postgres(?:ql)?:\/\/[^/\s]+:[^/\s]+@|\b(?:gh[pousr]_|github_pat_|AKIA|sk_live_|re_)[a-zA-Z0-9_]{16,}|(?:SECRET|API_KEY|DATABASE_URL|(?<!current-)PASSWORD|ACCESS_TOKEN)["']?\s*[:=]\s*["'][\w+/.=-]{12,}|^\s*\w*(?:SECRET|API_KEY|DATABASE_URL|PASSWORD|ACCESS_TOKEN)\s*=\s*[\w+/.=-]{12,}/i;
 let failed = Boolean(ignored);
 if (failed) console.error("Ignored paths already tracked");
-for(const path of [".env",".env.local",".dev.vars","x.key","x.db","private/data","backups/test"]) {
+for(const path of [".env",".env.local",".dev.vars","x.key","x.db","private/data",".private/transit/bus.zip","backups/test"]) {
   git("check-ignore","-q",path);
+}
+const approved = new Set(["NOTICE.txt"]);
+for (const region of providers) {
+  for (const source of region.schedules) {
+    if (source.distribution === "public") approved.add(source.file);
+  }
+}
+for (const file of readdirSync("public/transit", {withFileTypes:true})) {
+  if (!file.isFile() || !approved.has(file.name))
+    throw Error("Review redistribution rights before publishing transit data");
 }
 const bundle=".next/static";
 if(existsSync(bundle)) files.push(...readdirSync(bundle,{recursive:true}).map(p=>`${bundle}/${p}`));

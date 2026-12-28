@@ -1,9 +1,20 @@
+import dynamic from "next/dynamic";
+import type { SmartMode } from "../transit/provider";
+import { regionFor } from "../transit/registry";
+import "../transit/transit.css";
 import { digipinInput } from "./digipin";
 import { useState, useEffect, useRef, useImperativeHandle, type Ref, type RefObject } from "react";
 import {
   ArrowDownUp,
   Star,
   Bike,
+  Bus,
+  Train,
+  TramFront,
+  Ship,
+  TrainFront,
+  CarTaxiFront,
+  ArrowLeftRight,
   Car,
   Footprints,
   MapPin,
@@ -30,6 +41,19 @@ function accuracy(place: Place) {
       return place.approximate ? "Approximate match" : "";
   }
 }
+const TransitPanel = dynamic(() => import("../transit/TransitPanel"), {
+  ssr: false,
+  loading: () => <p>Opening transit planner…</p>,
+});
+const services = [
+  ["bus", "Bus", Bus],
+  ["metro", "Metro", TrainFront],
+  ["train", "Train", Train],
+  ["tram", "Tram", TramFront],
+  ["ferry", "Ferry", Ship],
+  ["auto", "Auto Rickshaw", CarTaxiFront],
+  ["compare", "Compare", ArrowLeftRight],
+] as const;
 const modes = [
   ["drive", "Drive", Car],
   ["walk", "Walk", Footprints],
@@ -102,6 +126,9 @@ export default function Navigation({
   const [from, start] = useState<Place | null>(null);
   const [to, end] = useState<Place | null>(null);
   const [mode, travel] = useState<Mode>("drive");
+  const [smart, service] = useState<SmartMode | null>(null);
+  const [travelDate, changeDate] = useState("");
+  const [drive, remember] = useState<Route | undefined>(undefined);
   const [field, focus] = useState<Field>("to");
   const [text, type] = useState("");
   const [review, inspect] = useState<Place | null>(null);
@@ -116,6 +143,13 @@ export default function Navigation({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const panel = useRef<HTMLDivElement>(null);
   const inputs = useRef<Record<Field, HTMLInputElement | null>>({ from: null, to: null });
+  const region = regionFor(from?.point, to?.point);
+  const available = services.filter(
+    ([id]) =>
+      !region ||
+      id === "compare" ||
+      (id === "auto" ? !!region.taxi : region.schedules.some((s) => s.mode === id)),
+  );
   const selected = field === "to" ? to : from;
   function cancel() {
     if (review) {
@@ -151,7 +185,7 @@ export default function Navigation({
   const originPoint = from?.point;
   const destinationPoint = to?.point;
   useEffect(() => {
-    if (!planning || !originPoint || !destinationPoint) return;
+    if (smart || !planning || !originPoint || !destinationPoint) return;
     if (String(originPoint) === String(destinationPoint)) return;
     const controller = new AbortController();
     const signal = controller.signal;
@@ -168,11 +202,12 @@ export default function Navigation({
       clearTimeout(delay);
       controller.abort();
     };
-  }, [planning, originPoint, destinationPoint, mode, retry]);
+  }, [smart, planning, originPoint, destinationPoint, mode, retry]);
   useEffect(() => {
     engine.current?.route(route);
   }, [engine, route]);
   function invalidate() {
+    remember(undefined);
     setRoute(null);
     fail("");
   }
@@ -180,6 +215,8 @@ export default function Navigation({
     cancelAnimationFrame(frame.current);
     cancel();
     invalidate();
+    service(null);
+    changeDate("");
     plan(false);
     start(null);
     end(null);
@@ -434,9 +471,10 @@ export default function Navigation({
                   key={id}
                   aria-label={name}
                   title={name}
-                  aria-pressed={mode === id}
+                  aria-pressed={!smart && mode === id}
                   onClick={() => {
-                    if (mode !== id) {
+                    if (smart || mode !== id) {
+                      service(null);
                       invalidate();
                       travel(id);
                     }
@@ -487,6 +525,37 @@ export default function Navigation({
       </header>
       {(planning || to || suggestions) && (
         <div ref={panel} className="surface planner">
+          {planning && (
+            <div className="smart-tools">
+              <div>
+                <b>{region?.label ?? "Smart Transit"}</b>
+                {region?.railway && (
+                  <a target="_blank" rel="noreferrer" href={region.railway}>
+                    Railway enquiry ↗
+                  </a>
+                )}
+              </div>
+              <div className="smart-modes">
+                {available.map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    aria-label={id === "auto" ? (region?.taxi?.label ?? label) : label}
+                    aria-pressed={smart === id}
+                    onClick={() => {
+                      if (smart === id) return;
+                      if (!smart && mode === "drive" && route) remember(route);
+                      setRoute(null);
+                      fail("");
+                      service(id);
+                    }}
+                  >
+                    <Icon size={17} />
+                    {id === "auto" ? (region?.taxi?.label.split(" ")[0] ?? "Auto") : label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {planning && (
             <div className="stops">
               <div>
@@ -596,36 +665,62 @@ export default function Navigation({
                 </button>
               </div>
             )}
-            {planning && !suggestions && (
-              <p>
-                {!from || !to ? (
-                  "Search or tap the map to set " + (field === "from" ? "your start." : "your destination.")
-                ) : String(from.point) === String(to.point) ? (
-                  "Choose two different points."
-                ) : failure ? (
-                  <>
-                    {failure}{" "}
-                    <button
-                      onClick={() => {
-                        fail("");
-                        again(retry + 1);
-                      }}
-                    >
-                      Retry
-                    </button>
-                  </>
-                ) : route ? (
-                  <>
-                    <strong>{summary(route)}</strong> ·{" "}
-                    {mode === "drive" ? "Driving" : mode === "walk" ? "Walking" : "Cycling"} estimate
-                  </>
-                ) : (
-                  "Finding route…"
-                )}
-              </p>
-            )}
+            {planning &&
+              !suggestions &&
+              !(smart && from && to && String(from.point) !== String(to.point)) && (
+                <p>
+                  {!from || !to ? (
+                    "Search or tap the map to set " + (field === "from" ? "your start." : "your destination.")
+                  ) : String(from.point) === String(to.point) ? (
+                    "Choose two different points."
+                  ) : failure ? (
+                    <>
+                      {failure}{" "}
+                      <button
+                        onClick={() => {
+                          fail("");
+                          again(retry + 1);
+                        }}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  ) : route ? (
+                    <>
+                      <strong>{summary(route)}</strong> ·{" "}
+                      {mode === "drive" ? "Driving" : mode === "walk" ? "Walking" : "Cycling"} estimate
+                    </>
+                  ) : (
+                    "Finding route…"
+                  )}
+                </p>
+              )}
           </div>
-          {planning && to && !suggestions && (
+          {planning &&
+            smart &&
+            from &&
+            to &&
+            !suggestions &&
+            String(from.point) !== String(to.point) &&
+            (!region ? (
+              <p role="status">No registered transit coverage for these endpoints.</p>
+            ) : !available.some(([id]) => id === smart) ? (
+              <p role="status">This mode is unavailable here. Choose another mode.</p>
+            ) : (
+              <TransitPanel
+                region={region}
+                key={smart + ":" + from.point.join(",") + ":" + to.point.join(",")}
+                mode={smart}
+                from={from.point}
+                to={to.point}
+                engine={engine}
+                drive={drive}
+                onRoad={remember}
+                initialDate={travelDate.startsWith(region.id + "|") ? travelDate.split("|")[1] : ""}
+                onDate={(value) => changeDate(region.id + "|" + value)}
+              />
+            ))}
+          {planning && !smart && to && !suggestions && (
             <button className="begin-trip accent" onClick={() => navigate(to, mode)}>
               <Milestone size={18} /> Start navigation
             </button>
