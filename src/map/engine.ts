@@ -96,18 +96,39 @@ export function createMap(container: HTMLElement, dark: boolean, events: Events)
     map.setStyle(next ? styles.dark : styles.standard,{diff:false, transformStyle:next ? night : flat});
   }
   let timer: ReturnType<typeof setTimeout>;
+  let viewingVenues=false;
   map.on("click", ({lngLat})=>{
+    if(viewingVenues)return;
     clearTimeout(timer);
     timer=setTimeout(()=>events.select(lngLat.wrap().toArray()),300);
   });
   map.on("dblclick",()=>clearTimeout(timer));
-  map.on("contextmenu",({lngLat})=>events.select(lngLat.wrap().toArray()));
+  map.on("contextmenu",({lngLat})=>{if(!viewingVenues)events.select(lngLat.wrap().toArray())});
   function fly(center:Point) {
     map.flyTo({center,zoom:Math.max(15,map.getZoom()), duration:900});
   }
   return {
     map,
     style,
+    meetingPoints(venues:{venue:string;point:Point}[], choose:(index:number)=>void){
+      clearTimeout(timer);
+      viewingVenues=true;
+      const bounds=new LngLatBounds();
+      const markers=venues.map(({venue,point},i)=>{
+        const element=document.createElement("button");
+        element.className="meeting-marker";
+        element.textContent=String(i+1);
+        element.setAttribute("aria-label","Experts at "+venue);
+        element.onclick=e=>{e.stopPropagation();choose(i)};
+        const position:[number,number]=[point[0]+360*Math.round((venues[0].point[0]-point[0])/360),point[1]];
+        bounds.extend(position);
+        const marker=new Marker({element}).setLngLat(position).addTo(map);
+        element.setAttribute("role","button");
+        return marker;
+      });
+      map.fitBounds(bounds,{padding:{left:40,right:42,top:84,bottom:86},maxZoom:15,duration:500});
+      return ()=>{viewingVenues=false;map.stop();for(const marker of markers)marker.remove()};
+    },
     origin(point:Point|null){
       if(point) start.setLngLat(point).addTo(map);
       else start.remove();

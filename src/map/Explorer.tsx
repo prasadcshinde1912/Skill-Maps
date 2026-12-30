@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Radar, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
+import { Bookmark, Radar, UsersRound, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
 import Live,{type Trip} from "./Live";
 import { locate } from "./location";
@@ -13,6 +13,7 @@ import type { Favorite } from "../saved/Drawer";
 import { sessionEvent } from "../auth/sessionEvents";
 import type { createMap } from "./engine";
 
+const Experts=dynamic(()=>import("../experts/Panel"),{ssr:false});
 const Nearby=dynamic(()=>import("./Nearby"),{ssr:false});
 const Drawer=dynamic(()=>import("../saved/Drawer"),{ssr:false});
 
@@ -39,6 +40,8 @@ export default function Explorer() {
   const trigger=useRef<HTMLElement|null>(null);
   const [drawer,setDrawer]=useState<{selection:Place|null;stopLabel:string}|null>(null);
   const [nearby,setNearby]=useState<{center:Point;pin:Place|null}|null>(null);
+  const [experts,setExperts]=useState<typeof nearby>(null);
+  const closeExperts=useCallback(()=>setExperts(null),[]);
   const closeNearby=useCallback(()=>setNearby(null),[]);
   const privateView=useRef(false);
   const session=useRef<string|null>(null);
@@ -54,7 +57,7 @@ export default function Explorer() {
   }
   function clearPrivate(){
     clearTimeout(expiry.current);
-    setNearby(null);setLive(null);propose(null);dialog.current?.close();
+    setExperts(null);setNearby(null);setLive(null);propose(null);dialog.current?.close();
     oneShot.current++;setBusy(false);setNotice("");
     engine.current?.clearPosition();
     session.current=null;
@@ -197,7 +200,12 @@ export default function Explorer() {
       if(engine.current)setNearby({center:engine.current.map.getCenter().wrap().toArray(),pin:nav.current?.destination??null});
       else setNotice("Map unavailable. Wait for the map to load.");
     }}><Radar size={20}/><span>Nearby</span></button>
+    <button className="surface near-trigger expert-trigger" aria-haspopup="dialog" aria-label="Find nearby experts" title="Find nearby experts" onClick={()=>{
+      if(engine.current)setExperts({center:engine.current.map.getCenter().wrap().toArray(),pin:nav.current?.destination??null});
+      else setNotice("Map unavailable. Wait for the map to load.");
+    }}><UsersRound size={20}/><span>Experts</span></button>
     </div>}
+    {experts&&<Experts {...experts} engine={engine} close={closeExperts} directions={place=>nav.current?.openPlace(place,true)}/>}
     {nearby&&<Nearby {...nearby} close={closeNearby} open={(place,action)=>{
       nav.current?.openPlace(place,action==="directions");
       if(action==="save")openDrawer(place);
