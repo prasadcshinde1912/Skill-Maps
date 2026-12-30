@@ -1,4 +1,20 @@
-# SkillMap checkpoint — 2026-12-29
+# SkillMap checkpoint — 2026-12-30
+
+## Worker audit follow-up · December 30
+
+Reviewed the existing non-breaking npm fix and retained OpenNext 1.21.0. The nested minimatch fix is present. The [moderate Terser advisory and mitigation](SECURITY.md#worker-build-advisory--2026-12-30) remain tracked. Source-map generation for production browser bundles and Worker source-map uploads are explicitly disabled.
+
+Affected lint and both type checks passed. All 16 selected budget and gateway tests passed with no skips. The isolated OpenNext build and Wrangler 4.173.1 dry run passed (7,587.70 KiB raw, 1,600.45 KiB gzip). Local workerd passed burst limiting, missing binding, route settlement and optional discovery checks. Wrangler's serialized payload contained only metadata and the Worker entry. The 35 Next static files and 44 OpenNext public files overlap. Neither tree nor the payload contained map files, inline maps, embedded source content, detected credentials or matches to local configuration values checked in memory. Five MapLibre files in the public tree reference absent relative maps. No deployment or live asset inspection was performed.
+
+## Phase B1 · local request budgets
+
+Based on SkillMap `1a4f362`. [Budget design](docs/architecture.md#request-budgets) and [reproduction commands](README.md#local-worker-verification). Node retains its two local SQLite files. OpenNext uses two named SQLite Durable Objects through one server binding. Navigation and optional discovery have independent rolling quotas, indexed expiry and transactional running totals. Valid routes settle once after validation. The maximum 50,000 km route reserves 101 credits. Failed admission blocks upstream requests. Missing configuration keeps discovery optional. Auth and Favorites retain their PostgreSQL budgets.
+
+**Verified locally** with Node 22.23.5, a 2 GiB heap and serial checks. The pinned Worker tooling requires Node 22.19 or newer. The Node suite passed 75 tests with zero failures. One unrelated native PostgreSQL test skipped because initdb was unavailable. Coverage includes concurrent workerd RPCs, independent scopes, expiry, the 100/101 boundary, legacy local reservations, transaction rollback, duplicate settlement, timeouts and cancellation. Both TypeScript configurations, lint, the normal Next production build, OpenNext 1.21.0 build, secret scans of source and both sets of browser assets, and whitespace checks passed.
+
+Wrangler 4.173.1 dry run measured 7,587.09 KiB uncompressed and 1,600.44 KiB gzip. Local Miniflare tested the assembled Worker with fully intercepted provider traffic. Four of six simultaneous searches succeeded and two returned 429. With the binding removed all six returned 503 with zero upstream calls. A synthetic route and enabled expert lookup succeeded. Disabled discovery returned no origin and did not block search. Keep the `fetch_redirect_error` compatibility flag for fail-closed upstream redirects.
+
+**Still unverified** on hosted infrastructure. The bundle fits the published [Workers size limit](https://developers.cloudflare.com/workers/platform/limits/). Local success does not establish compliance with the Workers Free 10 ms CPU limit, especially for cold requests, connection setup, large routes and expiry after inactivity. Before any separately approved rollout, check Worker CPU, startup, [Durable Object usage](https://developers.cloudflare.com/durable-objects/platform/pricing/), trusted ingress controls, PostgreSQL and mail behavior. Plan a quota-safe cutover without sharing the same key across independent stores. No hosted resources, migrations, secrets or deployments were changed. The Wrangler SQLite class declaration describes the local binding only until separately provisioned.
 
 ## SkillSwaps integration preparation · December 29
 

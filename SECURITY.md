@@ -1,5 +1,13 @@
 # Security
 
+## Worker build advisory · 2026-12-30
+
+The non-breaking npm fix updated the TypeScript ESLint parser's nested `minimatch` from 11.0.23 to 11.0.31, outside the [affected range](https://github.com/advisories/GHSA-p9q2-3w37-w9wr).
+
+**Open advisory.** [GHSA-6jpm-p5cq-9q44 / CVE-2026-140012](https://github.com/advisories/GHSA-6jpm-p5cq-9q44) is moderate. The build dependency chain is `@opennextjs/cloudflare@1.21.0` → `@opennextjs/aws@4.3.0` → `@node-minify/terser@10.5.0` → `terser@5.46.0`. The last dependency is pinned exactly. Affected Terser versions can copy input map `sourcesContent` into an output map even when `includeSources` is false. Publishing such a map could disclose original code and embedded credentials. The 5.x fix starts at 5.51.3. Keep this advisory open until the resolved build dependency is patched. Prefer a compatible upstream update and recheck the lockfile, bundle and budget tests. Avoid a forced OpenNext downgrade.
+
+For production builds, keep `productionBrowserSourceMaps` and Wrangler's `upload_source_maps` explicitly false. Never override these in release jobs. Build in a credential-free checkout and supply secrets through runtime bindings. Run `npm run cf:build` then `npm run cf:check` in that checkout. The [asset check](scripts/check-worker-assets.mjs) inspects Next static files, the OpenNext public asset tree, and Wrangler's serialized dry-run module and metadata before the local Worker tests. Keep `.next`, `.open-next` and `.wrangler` private. Only `.open-next/assets` is the Worker static asset root. Worker code can include absolute build paths, so use a neutral build directory and never serve the Worker bundle as a static file.
+
 Use GitHub Security → Report a vulnerability if enabled, otherwise arrange a private channel with the maintainer before sending details. Never disclose exploits, credentials, private locations or user data in issues, logs, screenshots or test output.
 
 Keep secrets in ignored `.env.local` or a deployment secret store. Every `NEXT_PUBLIC_` value is public. Never reuse keys across instances. The current map contacts OpenFreeMap directly: tile requests reveal network information and approximate viewing areas. No analytics. Only explicitly confirmed [Favorites](docs/architecture.md#saved-places) persist locations. Treat names, addresses and coordinates as private. Never log request bodies or database parameter values. Errors shown in the UI should describe recovery without raw upstream payloads.

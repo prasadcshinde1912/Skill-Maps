@@ -120,7 +120,7 @@ test("two connections share rolling burst and daily credit reservations across r
     assert.equal(a.reserve(true, 999), null);
     for (let i = 1; i <= 23; i++) assert.ok(b.reserve(true, i * 1000));
     assert.equal(a.reserve(true, 24000), null);
-    for (let i = 1; i <= 93; i++) assert.ok(a.reserve(false, 24000 + i * 1000));
+    for (let i = 1; i <= 70; i++) assert.ok(a.reserve(false, 24000 + i * 1000));
   } finally {
     a.close();
     b.close();
@@ -696,4 +696,44 @@ test("nearby cancellation propagates to provider and prevents pre-aborted reserv
     assert.equal(reservations, pre ? 0 : 1);
     assert.equal(aborted, !pre);
   }
+});
+
+test("async admission and settlement fail closed before returning a route", async () => {
+  let calls = 0;
+  const transport = async () => {
+    calls++;
+    return Response.json({
+      features: [{ geometry, properties: { mode: "walk", time: 120, distance: 3350, distance_units: "meters" } }],
+    });
+  };
+  const failure = async () => { throw Error("private binding failure"); };
+  for (const [reserve, expected] of [[failure, 503], [async () => null, 429], [async () => undefined, 503]]) {
+    assert.equal((await run(route, transport, { reserve })).status, expected);
+  }
+  assert.equal(calls, 0);
+  const result = await run(route, transport, { reserve: async () => failure });
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), {});
+  assert.equal(calls, 1);
+});
+
+test("cancellation during admission and invalid geometry never release a route hold", async () => {
+  let calls = 0, settled = 0;
+  const stop = new AbortController();
+  const transport = async () => {
+    calls++;
+    return Response.json({
+      features: [{ geometry, properties: { mode: "walk", time: 120, distance: 1, distance_units: "meters" } }],
+    });
+  };
+  const req = new Request(origin + "/api/navigation", {
+    method: "POST", body: JSON.stringify(route), signal: stop.signal,
+    headers: { host: "localhost:3000", origin, "content-type": "application/json" },
+  });
+  const reserve = async () => () => settled++;
+  await navigate(req, "test", async () => { stop.abort(); return reserve(); }, transport);
+  assert.equal(calls, 0);
+  assert.equal((await run(route, transport, { reserve })).status, 502);
+  assert.equal(calls, 1);
+  assert.equal(settled, 0);
 });

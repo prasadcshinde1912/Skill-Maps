@@ -52,7 +52,7 @@ export function reply(status: number, data: object = {}) {
     headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
   });
 }
-export async function experts(req: Request, provider: Directory | null, reserve: () => boolean) {
+export async function experts(req: Request, provider: Directory | null, reserve: () => boolean | Promise<boolean>) {
   const url = new URL(req.url);
   if (
     req.method !== "POST" ||
@@ -67,10 +67,11 @@ export async function experts(req: Request, provider: Directory | null, reserve:
   if (!input.success) return reply(400);
   if (!provider || req.signal.aborted) return reply(503);
   try {
-    if (!reserve()) return reply(429);
+    if ((await reserve()) !== true) return reply(429);
   } catch {
     return reply(503);
   }
+  if (req.signal.aborted) return reply(503);
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(6000)]);
   try {
     const response = await provider.lookup(input.data, signal);

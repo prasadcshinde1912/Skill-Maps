@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skillmap-local",
+  "main": "workers/entry.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": false,
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [{ "name": "REQUEST_BUDGET", "class_name": "RequestBudget" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RequestBudget"] }]
+}

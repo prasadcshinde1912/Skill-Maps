@@ -4,24 +4,28 @@
   "private": true,
   "type": "module",
   "overrides": {
-    "@esbuild-kit/core-utils": { "esbuild": "0.25.12" }
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   },
   "license": "MIT",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.19"
   },
   "scripts": {
     "predev": "node scripts/worker.mjs",
     "prebuild": "node scripts/worker.mjs",
     "dev": "next dev",
     "build": "next build",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:check": "wrangler deploy --dry-run --outdir=.wrangler/check --outfile=.wrangler/check.bundle && node scripts/check-worker-assets.mjs && node tests/worker-budget.mjs",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p workers",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "db:migrate": "node scripts/migrate.mjs",
-    "test": "node --test --test-concurrency=1 tests/navigation.mjs tests/transit.mjs tests/config.mjs tests/location.mjs tests/auth.mjs tests/limits.mjs tests/security-body.mjs tests/experts.mjs",
+    "test": "node --test --test-concurrency=1 tests/navigation.mjs tests/transit.mjs tests/config.mjs tests/location.mjs tests/auth.mjs tests/limits.mjs tests/security-body.mjs tests/experts.mjs tests/budgets.mjs",
     "smoke": "playwright test tests/live.spec.mjs tests/saved.spec.mjs tests/navigation.spec.mjs tests/transit.spec.mjs tests/map.spec.mjs tests/account.spec.mjs tests/experts.spec.mjs --workers=1",
     "scan": "node scripts/scan.mjs"
   },
@@ -40,7 +44,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
     "@electric-sql/pglite": "0.6.4",
+    "@opennextjs/cloudflare": "1.21.0",
     "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.19.11",
@@ -50,8 +56,10 @@
     "drizzle-kit": "0.31.11",
     "eslint": "9.39.4",
     "eslint-config-next": "16.5.3",
+    "miniflare": "5.20261208.1",
     "postcss": "8.5.35",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wrangler": "4.173.1"
   }
 }

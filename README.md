@@ -16,7 +16,7 @@ Open **Sign in** (person icon on smaller screens) for optional independent Bette
 
 ## Independent installation
 
-Use Git, Node.js 22.18+ (tested with 22.23.5) and npm 10. No account, key, database or environment file is needed. Use a checkout containing this implementation.
+Use Git, Node.js 22.19+ (tested with 22.23.5) and npm 10. No account, key, database or environment file is needed. Use a checkout containing this implementation.
 
 ```sh
 git clone https://github.com/prasadcshinde1912/Skill-Maps.git
@@ -37,7 +37,19 @@ npm run scan -- --bundle
 npm start
 ```
 
-Stop dev before starting production on the same port. Serve `public/` alongside the Next build, including the generated MapLibre worker. Use HTTPS and preserve the configured headers. Cloudflare Workers/OpenNext compatibility still needs validation. No deployment setup is required locally.
+Stop dev before starting production on the same port. Serve `public/` alongside the Next build, including the generated MapLibre worker. Use HTTPS and preserve the configured headers. The default Node build uses local SQLite. No Cloudflare account is needed.
+
+### Local Worker verification
+
+Use a clean working copy without environment files, provider credentials or private assets, with dependencies installed. On Linux run these checks serially.
+
+```sh
+export NODE_OPTIONS=--max-old-space-size=2048
+npm run cf:build
+npm run cf:check
+```
+
+The first command builds OpenNext. The second uses Wrangler’s local dry run and runs the assembled Worker in Miniflare with synthetic responses. It does not publish or provision anything. The Worker uses [two separate request budgets](docs/architecture.md#request-budgets). Run `npm run build` again before serving a normal Node production build because both builds use `.next`. Hosted CPU limits and account integrations still need verification.
 
 Optional real-provider smoke test against a running server (Linux shell):
 

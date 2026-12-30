@@ -1,10 +1,10 @@
+import { secret } from "./secret-pattern.mjs";
 import { providers } from "../src/transit/registry.ts";
 import {execFileSync} from "node:child_process";
 import {existsSync,readFileSync,readdirSync,lstatSync} from "node:fs";
 const git = (...args) => execFileSync("git",args,{encoding:"utf8"});
 const files = git("ls-files","-co","--exclude-standard","-z").split("\0").filter(Boolean);
 const ignored = git("ls-files","-ci","--exclude-standard");
-const secret = /-----BEGIN (?:\w+ )*PRIVATE KEY-----|postgres(?:ql)?:\/\/[^/\s]+:[^/\s]+@|\b(?:gh[pousr]_|github_pat_|AKIA|sk_live_|re_)[a-zA-Z0-9_]{16,}|(?:SECRET|API_KEY|DATABASE_URL|(?<!current-)PASSWORD|ACCESS_TOKEN)["']?\s*[:=]\s*["'][\w+/.=-]{12,}|^\s*\w*(?:SECRET|API_KEY|DATABASE_URL|PASSWORD|ACCESS_TOKEN)\s*=\s*[\w+/.=-]{12,}/i;
 let failed = Boolean(ignored);
 if (failed) console.error("Ignored paths already tracked");
 for(const path of [".env",".env.local",".dev.vars","x.key","x.db","private/data",".private/transit/bus.zip","backups/test"]) {

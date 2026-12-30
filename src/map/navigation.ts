@@ -7,7 +7,8 @@ import { metres, type Step } from "./guidance.ts";
 import { z } from "zod";
 import { readJson } from "../security/body.ts";
 import type { Point } from "./config";
-import type { openBudget } from "./budget";
+import type { Reserve } from "./admission.ts";
+import { maxRouteMeters } from "./ledger.ts";
 
 export type Place = {
   name: string;
@@ -48,7 +49,7 @@ const input = z.union([
     mode: z.enum(["drive", "walk", "bicycle"]),
   }),
 ]);
-const distance = z.number().positive().max(50000000);
+const distance = z.number().positive().max(maxRouteMeters);
 const duration = z.number().positive().max(31536000);
 const leg = z.object({
   distance,
@@ -56,7 +57,7 @@ const leg = z.object({
   steps: z
     .array(
       z.object({
-        distance: z.number().nonnegative().max(50000000),
+        distance: z.number().nonnegative().max(maxRouteMeters),
         time: z.number().nonnegative().max(31536000),
         from_index: z.int().nonnegative(),
         to_index: z.int().nonnegative(),
@@ -115,7 +116,6 @@ const routes = z.object({
 function reply(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 }
-type Reserve = ReturnType<typeof openBudget>["reserve"];
 export async function navigate(req: Request, key: string | undefined, reserve: Reserve, transport = fetch) {
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
@@ -174,8 +174,15 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
         url.searchParams.set("filter", "countrycode:in");
       }
       signal.throwIfAborted();
-      const settle = reserve(routing);
-      if (!settle) return reply({}, 429);
+      let settle;
+      try {
+        settle = await reserve(routing);
+        if (settle === null) return reply({}, 429);
+        if (typeof settle !== "function") return reply({}, 503);
+      } catch {
+        return reply({}, 503);
+      }
+      signal.throwIfAborted();
       const response = await transport(new URL(url), { signal, cache: "no-store", redirect: "error" });
       if (!response.ok) {
         await response.body?.cancel();
@@ -221,7 +228,6 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
     if (!feature) return reply({ error: "missing" }, 404);
     const { distance, time, mode } = feature.properties;
     if (mode !== query.mode) return reply({}, 502);
-    settle(distance);
     const line = feature.geometry.coordinates[0];
     const legData = feature.properties.legs?.[0];
     let length = 0;
@@ -234,6 +240,11 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
         !validSteps(legData.steps, line, distance, time))
     )
       return reply({}, 502);
+    try {
+      await settle(distance);
+    } catch {
+      return reply({}, 503);
+    }
     return reply({ distance, time, geometry: feature.geometry, steps: legData?.steps } satisfies Route);
   } catch {
     return reply({}, 502);

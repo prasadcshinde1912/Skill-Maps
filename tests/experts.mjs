@@ -177,3 +177,16 @@ test("registration pins HTTPS origin and supplies only server authorization", as
   assert.ok(valid);
   assert.equal((await response.text()).includes(placeholder), false);
 });
+
+test("delayed, failed and aborted expert admission never dispatch a lookup", async () => {
+  let calls = 0;
+  const directory = { origin, lookup: async () => { calls++; return Response.json(fixture); } };
+  const controller = new AbortController();
+  assert.equal((await experts(request(), directory, async () => false)).status, 429);
+  assert.equal((await experts(request(), directory, async () => { throw Error(); })).status, 503);
+  assert.equal((await experts(request(input, {}, controller.signal), directory, async () => {
+    controller.abort();
+    return true;
+  })).status, 503);
+  assert.equal(calls, 0);
+});

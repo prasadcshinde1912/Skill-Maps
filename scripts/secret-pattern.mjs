@@ -1,0 +1,1 @@
+export const secret = /-----BEGIN (?:\w+ )*PRIVATE KEY-----|postgres(?:ql)?:\/\/[^/\s]+:[^/\s]+@|\b(?:gh[pousr]_|github_pat_|AKIA|sk_live_|re_)[a-zA-Z0-9_]{16,}|(?:SECRET|API_KEY|DATABASE_URL|(?<!current-)PASSWORD|ACCESS_TOKEN)["']?\s*[:=]\s*["'][\w+/.=-]{12,}|^\s*\w*(?:SECRET|API_KEY|DATABASE_URL|PASSWORD|ACCESS_TOKEN)\s*=\s*[\w+/.=-]{12,}/im;

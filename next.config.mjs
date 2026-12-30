@@ -8,6 +8,8 @@ const policy = [
 ].join("; ");
 
 const config = {
+  productionBrowserSourceMaps: false,
+  env: { SKILLMAP_WORKERS_BUILD: process.env.SKILLMAP_WORKERS_BUILD === "1" ? "1" : "0" },
   poweredByHeader: false,
   logging: { incomingRequests: false },
   devIndicators: false,
