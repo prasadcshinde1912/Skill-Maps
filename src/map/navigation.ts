@@ -5,6 +5,7 @@ import { digipinInput } from "./digipin.ts";
 import { candidates, rankPlaces, shorterQuery } from "./relevance.ts";
 import { metres, type Step } from "./guidance.ts";
 import { z } from "zod";
+import { readJson } from "../security/body.ts";
 import type { Point } from "./config";
 import type { openBudget } from "./budget";
 
@@ -111,22 +112,6 @@ const routes = z.object({
     .max(1),
 });
 
-async function readJson(body: ReadableStream<Uint8Array> | null, limit: number) {
-  if (!body) throw Error();
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let data = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return JSON.parse(data + decoder.decode());
-    limit -= value.length;
-    if (limit < 0) {
-      void reader.cancel();
-      throw Error();
-    }
-    data += decoder.decode(value, { stream: true });
-  }
-}
 function reply(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 }

@@ -21,7 +21,7 @@
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "db:migrate": "node scripts/migrate.mjs",
-    "test": "node --test --test-concurrency=1 tests/navigation.mjs tests/transit.mjs tests/config.mjs tests/location.mjs tests/auth.mjs tests/limits.mjs",
+    "test": "node --test --test-concurrency=1 tests/navigation.mjs tests/transit.mjs tests/config.mjs tests/location.mjs tests/auth.mjs tests/limits.mjs tests/security-body.mjs",
     "smoke": "playwright test tests/live.spec.mjs tests/saved.spec.mjs tests/navigation.spec.mjs tests/transit.spec.mjs tests/map.spec.mjs tests/account.spec.mjs --workers=1",
     "scan": "node scripts/scan.mjs"
   },

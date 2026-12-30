@@ -81,3 +81,40 @@ test("isolated configured UI handles delayed rejection and clears password",asyn
   await expect(password).toHaveValue("");
   expect(calls).toBe(1);
 });
+
+test("production headers and API preflights keep responses same-origin",async({request})=>{
+  const origin="https://other.example";
+  for(const path of ["/","/api/auth/status","/api/navigation","/api/favorites"]){
+    const res=path==="/" || path.endsWith("status")
+      ? await request.get(base+path,{headers:{origin}})
+      : await request.post(base+path,{headers:{origin},data:{}});
+    const h=res.headers();
+    expect(h["x-powered-by"]).toBeUndefined();
+    expect(h["x-frame-options"]).toBe("DENY");
+    expect(h["x-content-type-options"]).toBe("nosniff");
+    expect(h["referrer-policy"]).toBe("no-referrer");
+    expect(h["permissions-policy"]).toContain("geolocation=(self)");
+    expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(h["content-security-policy"]).not.toContain("unsafe-eval");
+    expect(h["access-control-allow-origin"]).toBeUndefined();
+    if(path!=="/") expect(h["cache-control"]).toContain("no-store");
+    if(path==="/api/navigation") expect(res.status()).toBe(403);
+  }
+  for(const path of ["/api/auth/sign-out","/api/navigation","/api/favorites"]){
+    const preflight=await request.fetch(base+path,{method:"OPTIONS",headers:{
+      origin,"access-control-request-method":"POST","access-control-request-headers":"content-type",
+    }});
+    expect(preflight.headers()["access-control-allow-origin"]).toBeUndefined();
+    expect(preflight.headers()["access-control-allow-credentials"]).toBeUndefined();
+  }
+});
+
+test("search displays provider markup as literal text",async({page})=>{
+  const name="<b>Sample station</b>";
+  await page.route("**/api/navigation",route=>route.fulfill({json:{
+    results:[{name,address:"Pune, India",point:[73.85,18.52]}],
+  }}));
+  await page.goto(base);
+  await page.getByRole("combobox").fill("Sample");
+  await expect(page.getByRole("option")).toContainText(name);
+});

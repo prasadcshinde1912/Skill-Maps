@@ -1,6 +1,7 @@
 import {z} from "zod";
 import {readiness,type Config} from "./config.ts";
 import type {Limiter} from "./limits.ts";
+import {readJson} from "../security/body.ts";
 
 const email=z.email().max(254).toLowerCase();
 const password=z.string().min(12).max(128);
@@ -60,17 +61,7 @@ function oauthReturn(origin:string,source?:Response) {
 
 export async function readBody(req:Request) {
   if(req.headers.get("content-type")?.split(";")[0]!=="application/json" || !req.body) return null;
-  const reader=req.body.getReader();
-  const decoder=new TextDecoder();
-  let size=0, text="";
-  while(true) {
-    const {done,value}=await reader.read();
-    if(done) break;
-    size+=value.length;
-    if(size>8192) {await reader.cancel();return null;}
-    text+=decoder.decode(value,{stream:true});
-  }
-  try {return JSON.parse(text+decoder.decode());} catch {return null;}
+  return readJson(req.body,8192).catch(()=>null);
 }
 
 export async function verifiedSession(service:Service,origin:string,headers:Headers) {

@@ -32,6 +32,10 @@ test("configuration isolation and endpoint policy",async()=>{
   assert.equal(readiness(configuration({})).session,false);
   for(const extra of [{NODE_ENV:"production"},{BETTER_AUTH_URL:origin+"/redirect"},{DATABASE_URL:"bad"},{BETTER_AUTH_SECRET:"short"}])
     assert.equal(readiness(configuration({...env,...extra})).session,false);
+  const production={...env,NODE_ENV:"production",BETTER_AUTH_URL:"https://accounts.example.org"};
+  assert.ok(configuration(production).core);
+  for(const suffix of ["?sslmode=disable","?options=invalid","#fragment"])
+    assert.equal(configuration({...production,DATABASE_URL:env.DATABASE_URL+suffix}).core,null);
   const partial=configuration({...env,EMAIL_FROM:""});
   assert.deepEqual(readiness(partial),{session:true,login:true,google:true,signup:false,recovery:false,verification:false});
   assert.equal(readiness(configuration({...env,GOOGLE_CLIENT_SECRET:""})).google,false);
@@ -66,6 +70,22 @@ test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and
     assert.deepEqual(Object.keys(getTableColumns(schema[model])).sort(),["id",...Object.keys(table.fields)].sort());
     await db.select().from(schema[model]);
   }
+  await t.test("local runtime grants restrict schema, ownership and budget changes",async()=>{
+    await client.exec(`CREATE ROLE fixture_runtime;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON "user", session, account, verification TO fixture_runtime;
+      GRANT SELECT, INSERT, UPDATE ON auth_budget TO fixture_runtime;
+      GRANT EXECUTE ON FUNCTION public.admit_auth(integer,integer,integer,integer,integer,integer) TO fixture_runtime;
+      GRANT SELECT, INSERT, DELETE, UPDATE(name, updated_at) ON favorite TO fixture_runtime;
+      GRANT SELECT, INSERT, UPDATE(full_at) ON favorite_budget TO fixture_runtime;
+      SET ROLE fixture_runtime`);
+    for(const sql of [
+      "CREATE TABLE public.forbidden (id int)", "SELECT * FROM drizzle.__drizzle_migrations",
+      "UPDATE favorite SET user_id=user_id", "UPDATE favorite SET lng_e6=0",
+      "DELETE FROM favorite_budget", "DELETE FROM auth_budget","TRUNCATE favorite"
+    ]) await assert.rejects(client.exec(sql), /permission denied/);
+  });
+  // Exercise the actual gateways below under the restricted role.
   const messages=[];
   const service=createService(db,config,async message=>{messages.push(message);});
   const instance=()=>gateway(config,()=>service,postgresLimiter(client.query.bind(client),config.core.secret));
