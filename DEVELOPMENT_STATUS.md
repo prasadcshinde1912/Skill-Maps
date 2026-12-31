@@ -1,4 +1,16 @@
-# SkillMap checkpoint — 2026-12-30
+# SkillMap checkpoint — 2026-12-31
+
+## Comfort Route MVP · December 31
+
+Resumed the uncommitted work on main `ebdc09a`. [Comfort Route](docs/architecture.md#comfort-route) compares distinct Geoapify previews for driving, walking and cycling. Only **Compare comfort routes** asks for extra route types, up to two for driving or one for walking and cycling through the existing shared budget. Fastest uses the lowest returned ETA. Smoothest and Balanced need comparable OSM ratings. Ties favor the quicker route. The panel shows ETA differences, coverage by tag, unrated share, confidence, snapshot age and edit dates. **Map view** keeps the choices and guidance button visible while freeing space on small screens. Guidance recalculates from a consented GPS fix and the path may change.
+
+The [ODbL Pune sample](docs/attribution.md) contains 524 ways, 514 tagged with surface and only 58 with smoothness. Its offline reimport matched the shipped file byte for byte. Material alone never supplies a smoothness rating. Outside coverage, above 100 km, or with insufficient comparable ratings, road quality stays unknown for unrated segments and comfort recommendations are disabled. The matching and confidence thresholds are experimental. There is no live condition feed or guarantee of road safety.
+
+**Road report · simulation** supports pothole and rough-road reports on matched public ways. Two demo profiles share this browser. They store only the way ID, issue and UTC day locally. Reports can be removed or cleared, expire from view after 30 days and never affect rankings. No account integration, sensors, uploads or hosted changes.
+
+**Validation** used Node 22.23.5 with a 2 GiB heap and sequential checks. Both TypeScript checks, affected lint, 47 focused tests (comfort, navigation, location and budgets) and the isolated Next production build passed. All five one-worker Chromium checks passed, including 1280 px light and 375 px dark layouts, keyboard and touch selection, compact map, demo reports, GPS consent and cleanup, shipped ITI Road tags, cancellation, duplicate routes, throttling, malformed data and walking outside coverage. Source and generated browser asset secret scans and `git diff --check` passed. The preview server was stopped. Routing was mocked in the browser. The +30 s Balanced and +150 s Smoothest differences were synthetic tests. No physical device or road inspection was performed.
+
+The December 30 public Aundh checkpoint from ITI Road to Ramchandra Gayakwad Path returned the same 1,644 m geometry and 149.487 s estimate for all three driving requests. Matched surface coverage was 100% and smoothness coverage was 22%. This provides no evidence of a faster or smoother alternative. No new live routing calls were made on December 31. Before wider use, validate distinct alternatives against better tagged public corridors and check matching and guidance on physical devices.
 
 ## Worker audit follow-up · December 30
 

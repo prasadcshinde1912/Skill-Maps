@@ -16,12 +16,12 @@ import {
 import { initial } from "./config";
 import { locationError } from "./location";
 import { deviations, maxRequests, quality, tracker, type Progress, type Fix } from "./guidance";
-import type { Place, Mode, Route } from "./navigation";
+import type { Place, Mode, Route, Optimization } from "./navigation";
 import { request } from "./Navigation";
 import type { createMap } from "./engine";
 import "./live.css";
 
-export type Trip = { destination: Place; mode: Mode };
+export type Trip = { destination: Place; mode: Mode; optimization?: Optimization };
 const distance = (m: number) => (m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1) + " km");
 function Maneuver({ type = "" }: { type?: string }) {
   if (type.startsWith("Destination")) return <Flag size={30} />;
@@ -200,7 +200,7 @@ export default function Live({
       setStatus(project ? "Rerouting…" : "Finding a route…");
       try {
         const data = await request<Route>(
-          { action: "route", from: fix.point, to: trip.destination.point, mode: trip.mode },
+          { action: "route", from: fix.point, to: trip.destination.point, mode: trip.mode, optimization: trip.optimization },
           AbortSignal.any([controller.signal, AbortSignal.timeout(16000)]),
         );
         if (disposed || document.hidden) return;

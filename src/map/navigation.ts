@@ -18,6 +18,7 @@ export type Place = {
   precision?: "area" | "address" | "nearby" | "digipin";
 };
 export type Mode = "drive" | "walk" | "bicycle";
+export type Optimization = "short" | "less_maneuvers";
 export type Route = {
   steps?: Step[];
   distance: number;
@@ -47,6 +48,7 @@ const input = z.union([
     from: point,
     to: point,
     mode: z.enum(["drive", "walk", "bicycle"]),
+    optimization: z.enum(["short", "less_maneuvers"]).optional(),
   }),
 ]);
 const distance = z.number().positive().max(maxRouteMeters);
@@ -146,10 +148,12 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
       lang: "en",
     }).toString();
   } else if (routing) {
+    if (query.optimization === "less_maneuvers" && query.mode !== "drive") return reply({}, 400);
     const waypoint = ([lng, lat]: Point) => lat + "," + lng;
     if (waypoint(query.from) === waypoint(query.to)) return reply({}, 400);
     url.search = new URLSearchParams({
       mode: query.mode,
+      ...(query.optimization && { type: query.optimization }),
       waypoints: [query.from, query.to].map(waypoint).join("|"),
       units: "metric",
       details: "instruction_details",

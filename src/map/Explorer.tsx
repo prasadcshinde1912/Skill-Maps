@@ -162,7 +162,7 @@ export default function Explorer() {
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
     {live&&<Live key={live.trip?"guidance":"location"} engine={engine} trip={live.trip} stop={message=>{setLive(null);setNotice(message??"")}}/>}
-    {!live?.trip&&<Navigation navigate={(destination,mode)=>{propose({destination,mode});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
+    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
     }}/>}
@@ -225,7 +225,7 @@ export default function Explorer() {
       }}/>}
     <dialog ref={dialog} className="gps-consent" aria-labelledby="location-title" onCancel={()=>propose(null)}>
       <LocateFixed size={30}/><h2 id="location-title">{proposal?"Navigate from your location?":"Use your location?"}</h2>
-      <p>{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:
+      <p>{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Guidance recalculates from GPS using the chosen routing type. Path and comfort may change. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:
       <>Check your position once or follow it live. Location alone sends no coordinates to Geoapify.</>}</p>
       <p>OpenFreeMap receives tile requests for the area you view. Live GPS stops when you leave this tab. SkillMap keeps no movement history.</p>
       <div className="flex flex-wrap justify-end gap-2">

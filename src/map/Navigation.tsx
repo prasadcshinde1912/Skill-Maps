@@ -25,7 +25,8 @@ import {
 } from "lucide-react";
 import { gsap } from "gsap";
 import { coordinates, appName, type Point } from "./config";
-import type { Place, Route, Mode } from "./navigation";
+import type { Candidate } from "../comfort/quality";
+import type { Place, Route, Mode, Optimization } from "./navigation";
 import type { Favorite } from "../saved/Drawer";
 import type { createMap } from "./engine";
 
@@ -41,6 +42,7 @@ function accuracy(place: Place) {
       return place.approximate ? "Approximate match" : "";
   }
 }
+const Comfort = dynamic(() => import("../comfort/Comfort"), { ssr: false });
 const TransitPanel = dynamic(() => import("../transit/TransitPanel"), {
   ssr: false,
   loading: () => <p>Opening transit planner…</p>,
@@ -120,7 +122,7 @@ export default function Navigation({
   clear: () => void;
   home: () => void;
   save: (place: Place) => void;
-  navigate: (destination: Place, mode: Mode) => void;
+  navigate: (destination: Place, mode: Mode, optimization?: Optimization) => void;
 }) {
   const [planning, plan] = useState(false);
   const [from, start] = useState<Place | null>(null);
@@ -135,7 +137,10 @@ export default function Navigation({
   const [results, list] = useState<Place[]>([]);
   const [active, highlight] = useState(-1);
   const [feedback, say] = useState("");
-  const [route, setRoute] = useState<Route | null>(null);
+  const [base, setRoute] = useState<Route | null>(null);
+  const [choice, selectRoute] = useState<Candidate | null>(null);
+  const [compact, setCompact] = useState(false);
+  const route = choice?.route ?? base;
   const [failure, fail] = useState("");
   const [retry, again] = useState(0);
   const pending = useRef<AbortController | null>(null);
@@ -205,9 +210,11 @@ export default function Navigation({
   }, [smart, planning, originPoint, destinationPoint, mode, retry]);
   useEffect(() => {
     engine.current?.route(route);
-  }, [engine, route]);
+  }, [engine, route, compact]);
   function invalidate() {
     remember(undefined);
+    selectRoute(null);
+    setCompact(false);
     setRoute(null);
     fail("");
   }
@@ -543,7 +550,9 @@ export default function Navigation({
                     aria-pressed={smart === id}
                     onClick={() => {
                       if (smart === id) return;
-                      if (!smart && mode === "drive" && route) remember(route);
+                      if (!smart && mode === "drive" && base) remember(base);
+                      setCompact(false);
+                      selectRoute(null);
                       setRoute(null);
                       fail("");
                       service(id);
@@ -667,6 +676,7 @@ export default function Navigation({
             )}
             {planning &&
               !suggestions &&
+              !choice &&
               !(smart && from && to && String(from.point) !== String(to.point)) && (
                 <p>
                   {!from || !to ? (
@@ -720,8 +730,20 @@ export default function Navigation({
                 onDate={(value) => changeDate(region.id + "|" + value)}
               />
             ))}
+          {planning && !smart && base && from && to && !suggestions && (
+            <Comfort
+              key={mode + ":" + from.point.join(",") + ":" + to.point.join(",")}
+              base={base}
+              from={from.point}
+              to={to.point}
+              mode={mode}
+              pick={selectRoute}
+              compact={compact}
+              setCompact={setCompact}
+            />
+          )}
           {planning && !smart && to && !suggestions && (
-            <button className="begin-trip accent" onClick={() => navigate(to, mode)}>
+            <button className="begin-trip accent" onClick={() => navigate(to, mode, choice?.optimization)}>
               <Milestone size={18} /> Start navigation
             </button>
           )}
