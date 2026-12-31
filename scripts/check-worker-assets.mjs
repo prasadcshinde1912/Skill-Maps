@@ -36,8 +36,12 @@ const form = await new Response(bundle, {
   headers: { "content-type": "multipart/form-data; boundary=" + boundary },
 }).formData();
 const metadata = JSON.parse(form.get("metadata"));
+const staging = process.argv.includes("--staging");
+const standalone = (b) => b.type === "plain_text" && b.name === "SKILLMAP_STANDALONE" && b.text === "1";
+if (staging && !metadata.bindings.some(standalone)) throw Error("Missing standalone staging flag");
 if (metadata.main_module !== "entry.js" || [...form].length !== 2 ||
-    metadata.bindings.some((b) => !["assets", "durable_object_namespace"].includes(b.type)))
+    metadata.bindings.some((b) => !["assets", "durable_object_namespace"].includes(b.type) &&
+      !(staging && standalone(b))))
   throw Error("Review unexpected Worker modules or bindings");
 const entry = form.get(metadata.main_module);
 if (!(entry instanceof File) || entry.name !== metadata.main_module ||

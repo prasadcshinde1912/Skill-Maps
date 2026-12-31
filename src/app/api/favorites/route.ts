@@ -1,6 +1,4 @@
-import "server-only";
-import { config, getDatabase, getService } from "../../../auth/runtime";
-import { favorites } from "../../../saved/gateway";
+import { accountHandler } from "../../../auth/runtime";
 
 export const runtime = "nodejs";
-export const POST = favorites(config, getService, getDatabase);
+export const POST = accountHandler("favorites");

@@ -51,7 +51,13 @@ npm run cf:check
 
 The first command builds OpenNext. The second uses Wrangler’s local dry run and runs the assembled Worker in Miniflare with synthetic responses. It does not publish or provision anything. The Worker uses [two separate request budgets](docs/architecture.md#request-budgets). Run `npm run build` again before serving a normal Node production build because both builds use `.next`. Hosted CPU limits and account integrations still need verification.
 
-Optional real-provider smoke test against a running server (Linux shell):
+### Standalone staging dry run
+
+In the same credential-free build directory, run `npm run cf:check:staging` after `npm run cf:build`. The [separate configuration](wrangler.staging.jsonc) has no route, preview URL or workers.dev exposure. Its SQLite Durable Object declaration takes effect only on a future deployment. The standalone flag forces expert discovery off. Keep `SKILLSWAPS_ORIGIN` and `SKILLMAP_DIRECTORY_TOKEN` absent. No staging credentials are needed for this check.
+
+Run as an unprivileged Linux user with OpenSSL and a local PostgreSQL server toolchain. The tests use `pg_config --bindir` or an explicit `SKILLMAP_TEST_PG_BIN` directory with `initdb`, `pg_ctl` and `postgres`. The [integration test](tests/worker-auth.mjs) creates a temporary cluster, loopback TLS certificate and synthetic identities. It runs the three local migrations there, then stops and removes the cluster. It uses no supplied database URL. The ordinary fixture uses the PostgreSQL password exchange inside verified TLS. The separate command `node tests/worker-auth.mjs --scram` requests SCRAM with channel binding and currently fails in workerd. See [account limitations](docs/accounts.md#worker-account-lifecycle). These commands never deploy.
+
+### Optional real-provider smoke test against a running server (Linux shell)
 
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH="$PWD/.private/browsers"

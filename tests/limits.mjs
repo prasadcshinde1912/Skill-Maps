@@ -202,7 +202,7 @@ test("outage closes sensitive operations but preserves reads and self-terminatio
 });
 
 // Never accepts a connection string. Private temporary Unix socket, TCP disabled.
-const bin=spawnSync("pg_config",["--bindir"],{encoding:"utf8"}).stdout?.trim();
+const bin=process.env.SKILLMAP_TEST_PG_BIN||spawnSync("pg_config",["--bindir"],{encoding:"utf8"}).stdout?.trim();
 test("native PostgreSQL: independent connections and concurrent cleanup",
   {skip:!bin||spawnSync(join(bin,"initdb"),["--version"]).status!==0?"No local initdb":false},async t=>{
     const dir=mkdtempSync(join(tmpdir(),"skillmap-test-"));

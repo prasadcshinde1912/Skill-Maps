@@ -14,10 +14,10 @@ export async function reserve(scope: Scope, routing: boolean) {
   }
   // A mispackaged Worker must never create an ephemeral quota on its filesystem.
   if (globalThis.navigator?.userAgent === "Cloudflare-Workers") throw Error("Incorrect Worker build");
-  const { openBudget } = await import("./budget.ts");
+  const { openNodeBudget } = await import("./budget.ts");
   let store = local.get(scope);
   if (!store) {
-    store = openBudget("." + scope + ".db");
+    store = openNodeBudget(scope, process.env.SKILLMAP_BUDGET_DIR, process.env.SKILLMAP_STANDALONE === "1");
     local.set(scope, store);
   }
   return store.reserve(routing);
