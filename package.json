@@ -22,7 +22,7 @@
     "cf:check:staging": "wrangler deploy --config wrangler.staging.jsonc --dry-run --outdir=.wrangler/check --outfile=.wrangler/check.bundle && node scripts/check-worker-assets.mjs --staging && node tests/worker-auth.mjs",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit && tsc -p workers",
+    "typecheck": "next typegen && tsc --noEmit && tsc -p workers",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "db:migrate": "node scripts/migrate.mjs",
