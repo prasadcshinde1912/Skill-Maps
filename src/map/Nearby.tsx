@@ -1,3 +1,4 @@
+import { LegalLinks } from "../app/LegalLinks";
 import { useEffect, useState, useRef } from "react";
 import {
   GraduationCap,
@@ -179,16 +180,17 @@ export default function Nearby({
             </select>
           </label>
         </div>
-        <p className="near-origin">
+        <p className="near-origin" id="nearby-sharing">
           {source === "device" ? (
-            "Use your location once and send it to Geoapify for this search."
+            "Send a one-time device location, category and radius to Geoapify. Choose map center to skip GPS."
           ) : (
             <>
               Send {source === "pin" ? pin?.name : center[1].toFixed(5) + ", " + center[0].toFixed(5)}{" "}
-              coordinates to Geoapify on search.
+              coordinates, category and radius to Geoapify on search.
             </>
           )}
         </p>
+        <LegalLinks />
         {expanded ? (
           <div className="near-grid" role="group" aria-label="Category">
             {categories.map((c) => {
@@ -233,7 +235,7 @@ export default function Nearby({
             Cancel search
           </button>
         ) : (
-          <button className="near-submit accent" onClick={search}>
+          <button className="near-submit accent" aria-describedby="nearby-sharing" onClick={search}>
             <Search size={17} />
             {source === "device" ? "Use location and search" : "Search nearby"}
           </button>

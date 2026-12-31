@@ -1,3 +1,4 @@
+import { LegalLinks } from "../app/LegalLinks";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {Eye,EyeOff,MapPinned,X} from "lucide-react";
 import {gsap} from "gsap";
@@ -165,6 +166,14 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
     </div>
     <div className="account-body">
       <h2 id="account-title" ref={title} tabIndex={-1}>{titles[mode]}</h2>
+      <div className="data-notice">
+        {mode==="profile" ? "Signing out leaves your account and Favorites in place. Account deletion is not available here." :
+          mode==="signup" ? "Creating an account stores your name, email and password hash. Resend handles verification email. Sign-in uses a session cookie. Account deletion is not available yet." :
+          mode==="login" ? "Signing in uses your account details and a session cookie for up to seven days. You can explore without signing in." :
+          "SkillMap uses your email or link to verify your identity. Resend handles account emails."}
+        {features?.google && (mode==="login"||mode==="signup") && " Google sign-in shares profile details and your verified email with SkillMap."}
+        <LegalLinks />
+      </div>
       {loading?<p role="status">Checking account options…</p>:<>
         {features&&!allowed && <p className="auth-note">{paused?"Email service interrupted. Reopen in a minute to retry.":!features.session?
           "Accounts aren’t configured on this instance. You can still explore the map.":

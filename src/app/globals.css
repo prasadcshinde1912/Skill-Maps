@@ -197,3 +197,35 @@ footer span {white-space:nowrap}
  .map-dock {gap:4px}
  .map-dock .readout {max-width:calc(100vw - 178px);overflow:hidden;white-space:nowrap}
 }
+
+/* Privacy notices stay in the active surface, including native modal dialogs. */
+.legal-links {
+  display:flex;align-items:center;flex-wrap:wrap;column-gap:12px;
+  color:var(--blue);font-size:13px;font-weight:600;line-height:1.4;
+}
+.legal-links a {display:inline-flex;align-items:center;min-height:34px;text-decoration:underline;text-underline-offset:3px}
+.legal-links svg {margin-left:-9px}
+.data-notice,.provider-card,.route-disclosure {font-size:13px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.data-notice {margin-bottom:12px}
+.gps-consent .legal-links,.near-body>.legal-links,.experts form>.legal-links {margin:-9px 0 10px}
+.provider-card {
+  position:absolute;top:calc(var(--top) + 70px);left:var(--left);z-index:3;
+  width:min(414px,54%);display:flex;align-items:flex-start;gap:6px;
+  padding:12px 6px 5px 16px;
+}
+.provider-card button {display:grid;place-items:center;min-width:36px;min-height:36px;color:inherit}
+.route-disclosure {padding:10px 16px 0}
+main:has(.expert-return,.live-panel) .provider-card {display:none}
+@media(max-width:720px) {
+  .provider-card {top:calc(var(--top) + 68px);width:auto;right:calc(var(--right) + 56px)}
+}
+@media(max-height:480px) {
+  .provider-card {width:min(380px,calc(100% - 290px))}
+}
+@media(max-height:480px) and (max-width:500px) {
+  .provider-card {width:auto;top:calc(var(--top) + 112px);max-height:calc(100dvh - 235px);overflow:auto}
+}
+main:has(.provider-card) .messages {top:auto;bottom:calc(var(--bottom) + 58px)}
+@media(max-height:480px) {
+  main:has(.messages:not(:empty)) .provider-card {display:none}
+}

@@ -106,6 +106,8 @@ test("real local session and Favorites handlers across desktop, touch and logout
     await button("Explore map").click();
     await page.locator(".readout").click();
     await button("Save to Favorites").click();
+    await expect(dialog).toContainText("Saving stores this name, address and coordinates");
+    await expect(dialog.locator('a[href="/privacy"]')).toBeVisible();
     await dialog.getByLabel("Place name").fill("Morning walk");
     await button("Save favorite").click();
     await expect(button("Open Morning walk on map")).toBeVisible();

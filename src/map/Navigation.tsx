@@ -1,3 +1,4 @@
+import { LegalLinks } from "../app/LegalLinks";
 import dynamic from "next/dynamic";
 import type { SmartMode } from "../transit/provider";
 import { regionFor } from "../transit/registry";
@@ -124,6 +125,7 @@ export default function Navigation({
   save: (place: Place) => void;
   navigate: (destination: Place, mode: Mode, optimization?: Optimization) => void;
 }) {
+  const [showNotice, setShowNotice] = useState(true);
   const [planning, plan] = useState(false);
   const [from, start] = useState<Place | null>(null);
   const [to, end] = useState<Place | null>(null);
@@ -387,6 +389,7 @@ export default function Navigation({
             inputs.current[id] = el;
           }}
           aria-label={label}
+          aria-describedby="search-disclosure"
           enterKeyHint="search"
           role="combobox"
           aria-autocomplete="list"
@@ -458,6 +461,9 @@ export default function Navigation({
   const needsPin = review?.precision === "area" || review?.precision === "nearby";
   return (
     <>
+      <span className="sr-only" id="search-disclosure">
+        When configured, Geoapify receives partial search text for suggestions and stop coordinates for road directions.
+      </span>
       <header className="surface bar flex items-center">
         <button
           className="brand flex items-center"
@@ -530,6 +536,15 @@ export default function Navigation({
           </>
         )}
       </header>
+      {showNotice && !planning && !to && !suggestions && (
+        <aside className="surface provider-card" aria-label="Map data notice">
+          <div>
+            OpenFreeMap sees your IP and viewed area. When enabled, suggestions send partial searches to Geoapify as you type.
+            <LegalLinks />
+          </div>
+          <button aria-label="Dismiss map notice" onClick={() => setShowNotice(false)}><X size={17}/></button>
+        </aside>
+      )}
       {(planning || to || suggestions) && (
         <div ref={panel} className="surface planner">
           {planning && (
@@ -587,6 +602,12 @@ export default function Navigation({
               >
                 <ArrowDownUp />
               </button>
+            </div>
+          )}
+          {planning && (!from || !to) && !suggestions && (
+            <div className="route-disclosure">
+              When configured, Geoapify receives text for suggestions and both stop coordinates for road routes.
+              <LegalLinks />
             </div>
           )}
           {results.length > 0 && (

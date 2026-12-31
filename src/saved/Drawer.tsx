@@ -1,3 +1,4 @@
+import { LegalLinks } from "../app/LegalLinks";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { Bookmark, Milestone, Pencil, Star, Trash2, X } from "lucide-react";
 import { gsap } from "gsap";
@@ -199,7 +200,7 @@ export default function Drawer({
           <h2 id="saved-title" ref={title} tabIndex={-1}>
             Saved places
           </h2>
-          <small>Private · Only you</small>
+          <small>Linked to your account</small>
         </div>
         <button aria-label="Close saved places" onClick={dismiss}>
           <X size={22} />
@@ -208,6 +209,12 @@ export default function Drawer({
       <div className="saved-content">
         <div className="saved-label">
           <Star size={17} fill="currentColor" /> Favorites {collection && <small>{places.length} / 50</small>}
+        </div>
+        <div className="data-notice">
+          {edit?.action === "save"
+            ? "Saving stores this name, address and coordinates in your account. Cancel to leave this place unsaved."
+            : "Saved places can include precise coordinates. Remove an entry to delete it from your account. Backups may retain copies."}
+          <LegalLinks />
         </div>
         <div role="status">
           {busy ? <p>One moment…</p> : message && <p className="saved-note">{message}</p>}

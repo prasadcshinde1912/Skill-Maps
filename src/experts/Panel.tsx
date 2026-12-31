@@ -1,3 +1,4 @@
+import { LegalLinks } from "../app/LegalLinks";
 import { useEffect, useRef, useState, useMemo, type RefObject } from "react";
 import { ArrowLeft, ArrowUpRight, MapPinned, Milestone, Search, UsersRound, X } from "lucide-react";
 import type { Point } from "../map/config";
@@ -287,15 +288,16 @@ export default function Panel({ center, pin, engine, close, directions }: Props)
                     </select>
                   </label>
                 </div>
-                <p className="near-origin">
+                <p className="near-origin" id="expert-sharing">
                   {source === "device"
                     ? "Use GPS once. "
                     : source === "pin"
                       ? pin?.name + " · "
                       : "Map center when opened · "}
-                  Search shares your skill and approximate area with SkillSwaps. Distances are to public
+                  Search shares your skill and approximate area with SkillSwaps, along with your radius. Distances are to public
                   venues.
                 </p>
+                <LegalLinks />
                 {busy ? (
                   <button
                     key="cancel"
@@ -309,7 +311,7 @@ export default function Panel({ center, pin, engine, close, directions }: Props)
                     Cancel search
                   </button>
                 ) : (
-                  <button key="submit" disabled={!origin || !skill.trim()} className="accent near-submit">
+                  <button key="submit" disabled={!origin || !skill.trim()} className="accent near-submit" aria-describedby="expert-sharing">
                     <Search size={18} />
                     {source === "device" ? "Use location and search" : "Search experts"}
                   </button>

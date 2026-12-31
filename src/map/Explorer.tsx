@@ -1,5 +1,6 @@
 "use client";
 
+import { LegalLinks } from "../app/LegalLinks";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bookmark, Radar, UsersRound, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
@@ -223,11 +224,12 @@ export default function Explorer() {
         if(!id)privateView.current=true;
         nav.current?.updateSaved(id,place);
       }}/>}
-    <dialog ref={dialog} className="gps-consent" aria-labelledby="location-title" onCancel={()=>propose(null)}>
+    <dialog ref={dialog} className="gps-consent" aria-labelledby="location-title" aria-describedby="location-use location-control" onCancel={()=>propose(null)}>
       <LocateFixed size={30}/><h2 id="location-title">{proposal?"Navigate from your location?":"Use your location?"}</h2>
-      <p>{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Guidance recalculates from GPS using the chosen routing type. Path and comfort may change. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:
+      <p id="location-use">{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Guidance recalculates from GPS using the chosen routing type. Path and comfort may change. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:
       <>Check your position once or follow it live. Location alone sends no coordinates to Geoapify.</>}</p>
-      <p>OpenFreeMap receives tile requests for the area you view. Live GPS stops when you leave this tab. SkillMap keeps no movement history.</p>
+      <p id="location-control">OpenFreeMap sees the area you view. {proposal?"End navigation":"Stop"} or hide the tab to end live GPS. You can revoke access in browser settings. SkillMap keeps no movement history.</p>
+      <LegalLinks />
       <div className="flex flex-wrap justify-end gap-2">
         <button onClick={()=>{dialog.current?.close();propose(null)}}>Cancel</button>
         {!proposal&&<button onClick={findMe}>Locate me</button>}

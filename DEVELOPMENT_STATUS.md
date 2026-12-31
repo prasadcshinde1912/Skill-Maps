@@ -1,5 +1,11 @@
 # SkillMap checkpoint — 2026-12-31
 
+## Privacy Checkpoint A · December 31
+
+Based on clean main `285d4cf`. The static `/privacy` and `/terms` drafts describe current handling and limitations. Map search, road directions, location, nearby and expert search, accounts and Favorites show contextual disclosures and links. Opening a draft from those surfaces uses a separate tab without an opener or referrer. No consent record, new tracking, account deletion, age check or legal acceptance flow was added. Tile requests still begin on map load and autocomplete can send partial text. Dismissing a notice has no effect on processing. See the [DPDP review and outstanding decisions](docs/privacy-checkpoint.md).
+
+Verified the app typecheck, affected lint, isolated Next production preview and 12 focused one-worker browser checks. Covered keyboard and small-screen navigation, light and dark presentation, external and API request isolation on draft pages, permission cancellation, map controls, directions, GPS, optional discovery and synthetic account and Favorites flows. No physical device, assistive technology or hosted verification. No compliance claim.
+
 ## After B2 · transport and hosting decision
 
 [Comparison and operating requirements](docs/standalone-hosting.md). Prefer one same-origin Node deployment with persistent local block storage and verified Neon TLS. A new local check on PostgreSQL 17.12 observed SCRAM-SHA-256-PLUS and rejected an untrusted certificate and mismatched hostname. The native workerd TLS connection succeeded but reading the peer certificate was unsupported. Five standalone Better Auth password checks measured 94–124 ms Node process CPU (108 ms median) and 70–100 ms workerd process CPU (90 ms median). These are local diagnostics. They provide no hosted CPU guarantee.
