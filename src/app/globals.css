@@ -15,6 +15,7 @@ main {
 main[data-theme=dark] {
   color-scheme:dark; color:white; background:#191d24;
   --panel:#212837; --muted:#c3cede; --line:#424f64; --blue:#93b5ff;
+  --skillmap-mark-blue:#769cff; --skillmap-mark-ink:#e3ebff;
 }
 .surface, dialog {
   background:var(--panel); color:inherit; border-radius:15px;
@@ -24,6 +25,7 @@ main[data-theme=dark] {
 .bar {top:var(--top);left:var(--left);width:min(490px,56%);height:60px;padding:0 9px 0 18px;border-radius:19px}
 .brand {font-weight:760; letter-spacing:-.95px; font-size:21px; gap:7px; height:44px}
 .brand svg,.readout svg,dialog>svg,.message>svg {color:var(--blue);flex:none}
+.skillmap-brand-mark {display:block;flex:none}
 input {height:38px;font-size:15px;letter-spacing:-.2px}
 .muted,input::placeholder {color:var(--muted)}
 .go,.accent {background:#204fe5; color:white}

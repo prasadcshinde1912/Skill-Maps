@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft, MapPinned } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { BrandMark } from "../../brand/Mark";
 import type { ReactNode } from "react";
 import { appName } from "../../map/config";
 import styles from "./document.module.css";
@@ -22,7 +23,7 @@ export default function Document({
       </a>
       <header>
         <Link href="/" prefetch={false}>
-          <MapPinned aria-hidden="true" />
+          <BrandMark />
           {appName}
         </Link>
         <nav aria-label="Legal drafts">

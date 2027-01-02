@@ -1,6 +1,7 @@
 import { LegalLinks } from "../app/LegalLinks";
+import { BrandMark } from "../brand/Mark";
 import {useEffect,useRef,useState,type FormEvent} from "react";
-import {Eye,EyeOff,MapPinned,X} from "lucide-react";
+import {Eye,EyeOff,X} from "lucide-react";
 import {gsap} from "gsap";
 import {useGSAP} from "@gsap/react";
 import type {readiness} from "./config";
@@ -196,7 +197,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
   return <dialog className="account" aria-labelledby="account-title" ref={dialog}
     onCancel={event=>{event.preventDefault();dismiss();}}>
     <div className="flex items-center justify-between">
-      <div className="brand flex items-center"><MapPinned/>{appName}</div>
+      <div className="brand flex items-center"><BrandMark />{appName}</div>
       <button className="tool" aria-label="Close account" onClick={dismiss}><X/></button>
     </div>
     <div className="account-body">

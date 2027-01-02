@@ -1,4 +1,5 @@
 import { LegalLinks } from "../app/LegalLinks";
+import { BrandMark } from "../brand/Mark";
 import dynamic from "next/dynamic";
 import type { SmartMode } from "../transit/provider";
 import { regionFor } from "../transit/registry";
@@ -19,7 +20,6 @@ import {
   Car,
   Footprints,
   MapPin,
-  MapPinned,
   Milestone,
   Search,
   X,
@@ -489,7 +489,7 @@ export default function Navigation({
             home();
           }}
         >
-          <MapPinned size={27} />
+          <BrandMark size={27} />
           <span>{appName}</span>
         </button>
         {planning ? (
