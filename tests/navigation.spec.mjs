@@ -107,6 +107,10 @@ test("no-match guidance and approximate full addresses survive keyboard selectio
   await input.press("Enter");
   await expect(page.locator(".place-info")).toContainText("Approximate match");
   await expect(page.locator(".place-info")).toContainText(address);
+  await expect(page.getByRole("button", { name: "Use this pin" })).toBeVisible();
+  await expect(page.getByLabel("Save to Favorites")).toHaveCount(0);
+  await page.getByRole("button", { name: "Use this pin" }).click();
+  await expect(page.getByLabel("Save to Favorites")).toBeVisible();
 });
 
 for (const width of [1280, 375])

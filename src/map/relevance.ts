@@ -262,7 +262,7 @@ function same(a: Match, b: Match) {
   const [x, y] = a.place.point,
     [u, v] = b.place.point;
   return (
-    a.formatted === b.formatted || Math.hypot((x - u) * Math.cos((y * Math.PI) / 180), y - v) * 111320 < 80
+    Math.hypot((x - u) * Math.cos((y * Math.PI) / 180), y - v) * 111320 < 80
   );
 }
 const areas = new Set([
@@ -288,6 +288,7 @@ function addressMatch(
   fallback: boolean,
 ) {
   const area = areas.has(item.result_type ?? "");
+  if (fallback && plan.shortSuffix && !area) return;
   if (plan.pin) {
     const postcode = normalizeAddress(item.postcode || "");
     if (postcode !== plan.pin) return;

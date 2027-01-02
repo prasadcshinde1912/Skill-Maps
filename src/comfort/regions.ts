@@ -8,8 +8,28 @@ const regions = [
 ];
 
 export function regionFor(route: Route) {
+  const line = route.geometry.coordinates[0];
   return regions.find(({ bounds: [west, south, east, north] }) =>
-    route.geometry.coordinates[0].some(([x, y]) => x >= west && x <= east && y >= south && y <= north),
+    line.some(([x, y], i) => {
+      if (x >= west && x <= east && y >= south && y <= north) return true;
+      if (!i) return false;
+      const [ax, ay] = line[i - 1];
+      const dx = x - ax, dy = y - ay;
+      // A sparse provider geometry may cross the sample with both vertices
+      // outside it. Clip to the box, excluding antimeridian artifacts.
+      if (Math.abs(dx) > 180) return false;
+      let enter = 0, exit = 1;
+      for (const [p, q] of [[-dx, ax - west], [dx, east - ax], [-dy, ay - south], [dy, north - ay]]) {
+        if (!p) {
+          if (q < 0) return false;
+          continue;
+        }
+        if (p < 0) enter = Math.max(enter, q / p);
+        else exit = Math.min(exit, q / p);
+        if (enter > exit) return false;
+      }
+      return true;
+    }),
   );
 }
 

@@ -1,4 +1,12 @@
-# SkillMap checkpoint — 2026-12-31
+# SkillMap checkpoint — 2027-01-02
+
+## Address and Comfort Route refinement · January 2
+
+From clean main `b70fc63`. Search recognizes `Sr. No.` survey numbers and handles unpunctuated locality-marked addresses with short trailing address numbers without manufacturing a full postal code. Detailed explicit searches keep the original normalized query first and retain the existing ceiling of two separately admitted fallback calls. Short-number fallbacks only offer mapped areas; exact buildings still require independent number, context and confidence evidence. Identical place names with distant coordinates remain selectable rather than being silently deduplicated. Approximate search results now require pin review before use.
+
+Comfort Route detects sparse geometry intersecting the existing Pune sample, separates rated, ungraded, ambiguous and unmatched stretches, and uses the age of actual smoothness-tagged evidence and the snapshot for confidence. Antimeridian segments do not match unrelated local roads. Both reported and geometry lengths are bounded. No new road dataset, ratings, live condition feed or safety guarantee. Outside adequate coverage, comfort recommendations remain unavailable.
+
+All 43 focused navigation/comfort tests passed; full suite 93 passed, one unrelated native PostgreSQL test skipped because local `initdb` was unavailable. Typecheck, affected eslint, isolated production build and bundle scan passed. All 15 one-worker browser checks passed (1280px desktop and 375px mobile); the installed Chromium executable was used in the disposable copy because the Playwright-pinned binary was absent. Approximate-address pin review, comfort selection, local reports and guidance handoff were exercised. Provider results and routing remain synthetic; no paid API calls, private addresses, database changes or hosted deployment.
 
 ## Privacy Checkpoint A · December 31
 

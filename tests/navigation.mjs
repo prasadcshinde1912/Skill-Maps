@@ -579,6 +579,42 @@ test("unpunctuated and incomplete address queries broaden only on component boun
   assert.equal(digipinInput("39J49LL8T45").point, null);
 });
 
+
+test("Sr. No. shorthand preserves the full address and safely broadens to a locality", async () => {
+  const text = "Sr. No. 9999/5 Sample Nagar Demo Wasti Sampleton Pune 39";
+  const plan = addressPlan(text);
+  assert.equal(plan.text, "Survey 9999/5 Sample Nagar Demo Wasti Sampleton Pune 39");
+  assert.deepEqual(plan.numbers, [{ kind: "survey", number: "9999/5" }]);
+  assert.equal(plan.pin, undefined);
+  assert.deepEqual(plan.broader, ["Sample Nagar Demo Wasti Sampleton Pune", "Sampleton Pune"]);
+  const mapped = place("Sampleton", "Pune", { result_type: "suburb", country_code: "in" });
+  const unrelated = place("Sampleton", "Delhi", { result_type: "suburb" });
+  const building = place("Sampleton", "Pune", { result_type: "building" });
+  const calls = [];
+  let reservations = 0;
+  const response = await run({ action: "search", text }, (url) => {
+    calls.push(url.searchParams.get("text"));
+    assert.equal(url.searchParams.has("filter"), false);
+    return Response.json({ results: [mapped, unrelated, building] });
+  }, { reserve: () => { reservations++; return () => {}; } });
+  assert.deepEqual(calls, [plan.text, ...plan.broader]);
+  assert.equal(reservations, 3);
+  assert.deepEqual((await response.json()).results.map(({name, precision, approximate}) => [name,precision,approximate]),
+    [["Sampleton", "area", true]]);
+  assert.deepEqual(await lookup(text, [mapped, building]), []);
+  // Full PIN is never shortened; an ordinary worldwide address is not given
+  // an invented Indian postcode.
+  assert.equal(addressPlan("Plot 7 Sample Nagar Pune 411039").shortSuffix, false);
+  assert.equal(addressPlan("House 7 Example Road London 39").shortSuffix, false);
+});
+test("identically written but distant place matches are not silently discarded", async () => {
+  const first = place("Atlas Books", "Example City", { lat: 18.52, lon: 73.85 });
+  const second = { ...first, lat: 18.65 };
+  const matches = await lookup("Atlas Books", [first, second, {...first, lat: 18.52001}]);
+  assert.equal(matches.length, 2);
+  assert.deepEqual(matches.map((p) => p.point), [[73.85,18.52],[73.85,18.65]]);
+});
+
 const nearby = { action: "nearby", category: "Cafés", center: from, radius: 1000 };
 const collection = (features) => Response.json({ type: "FeatureCollection", features });
 function venue(name, coordinates, extra = {}) {

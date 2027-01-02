@@ -79,7 +79,8 @@ function nearest(
     } else if (way !== best) runnerUp = Math.min(runnerUp, gap);
   }
   // Skip crossings and uncertain parallel carriageways. No inference from pavement material.
-  if (!best || closest > 5 || runnerUp - closest < 2) return;
+  if (!best || closest > 5) return;
+  if (runnerUp - closest < 2) return "ambiguous" as const;
   if (mode === "drive" && ["footway", "path", "cycleway", "pedestrian"].includes(best.highway)) return;
   if (mode === "bicycle" && best.highway === "footway") return;
   return best;
@@ -91,14 +92,24 @@ export function assess(route: Route, mode: Mode, grid: ReturnType<typeof indexWa
   let total = 0,
     surface = 0,
     known = 0,
+    matched = 0,
+    ambiguous = 0,
     penalty = 0;
-  const limited = route.distance > 100000;
+  // Bound work by actual geometry, not just the reported provider distance.
+  const geometryLength = line.slice(1).reduce((sum, point, i) => sum + metres(line[i], point), 0);
+  const limited = route.distance > 100000 || geometryLength > 100000;
   if (!limited && grid.size)
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1],
         b = line[i],
         length = metres(a, b);
       if (!length) continue;
+      // Longitude wrap is not covered by regional road extracts. Keep it
+      // in the coverage denominator without sampling the wrong hemisphere.
+      if (Math.abs(a[0] - b[0]) > 180) {
+        total += length;
+        continue;
+      }
       const count = Math.ceil(length / 10),
         size = length / count;
       for (let j = 0; j < count; j++) {
@@ -107,6 +118,11 @@ export function assess(route: Route, mode: Mode, grid: ReturnType<typeof indexWa
           dy = b[1] - a[1];
         const way = nearest(grid, a[0] + dx * fraction, a[1] + dy * fraction, dx, dy, mode);
         if (!way) continue;
+        if (way === "ambiguous") {
+          ambiguous += size;
+          continue;
+        }
+        matched += size;
         const found = matches.get(way.id);
         if (found) found.length += size;
         else matches.set(way.id, { way, start: total + j * size, length: size });
@@ -124,6 +140,9 @@ export function assess(route: Route, mode: Mode, grid: ReturnType<typeof indexWa
   const coverage = fraction(known);
   return {
     coverage,
+    matched: fraction(matched),
+    ambiguous: fraction(ambiguous),
+    ratedMetres: known,
     surface: fraction(surface),
     limited,
     score: known >= 50 && coverage >= 0.35 ? Math.round((penalty / known) * 1e6) / 1e6 : null,
@@ -144,6 +163,19 @@ export function distribution(matches: Match[], field: "surface" | "smoothness") 
 }
 export type Quality = ReturnType<typeof assess>;
 export type Option = Candidate & { quality: Quality };
+// Only actual smoothness evidence determines confidence. A material-only
+// segment's edit date says nothing about the condition of a rated segment.
+export function evidenceConfidence(q: Quality, loadedAt: number, snapshot: string) {
+  if (!q.coverage) return "unknown";
+  const cutoff = new Date(loadedAt - 365 * 86400000).toISOString().slice(0, 10);
+  return q.coverage >= 0.75 &&
+    q.score !== null &&
+    snapshot >= cutoff &&
+    q.matches.filter(({ way }) => ratings.has(way.smoothness ?? "")).every(({ way }) => way.edited >= cutoff)
+    ? "moderate"
+    : "low";
+}
+
 export function choices(options: Option[]) {
   const ordered = [...options].sort((a, b) => a.route.time - b.route.time);
   const fastest = ordered[0];

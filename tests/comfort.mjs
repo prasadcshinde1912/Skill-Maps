@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { assess, choices, indexWays, samePath } from "../src/comfort/quality.ts";
+import { assess, choices, evidenceConfidence, indexWays, samePath } from "../src/comfort/quality.ts";
 import { readReports, report, clearReports } from "../src/comfort/reports.ts";
 import { checkedExtract, regionFor } from "../src/comfort/regions.ts";
 import { navigate } from "../src/map/navigation.ts";
@@ -223,4 +223,42 @@ test("Balanced favors faster ETA at equal cost and excludes unknown coverage", (
   assert.equal(choices([b, a]).balanced, a);
   assert.equal(choices([b, a]).smoothest, b);
   assert.equal(choices([a, { ...b, quality: { coverage: 0, score: null } }]).balanced, undefined);
+});
+
+test("road evidence distinguishes ambiguous and matched but unrated sections", () => {
+  const line = [[0, 0], [0.01, 0]];
+  const rated = {id: 1, highway: "secondary", smoothness: "good", line};
+  const ambiguous = assess(route(line), "drive", indexWays({ways: [
+    rated, {...rated, id: 2, line: [[0, 0.00001], [0.01, 0.00001]]},
+  ]}));
+  assert.equal(ambiguous.ambiguous, 1);
+  assert.equal(ambiguous.matched, 0);
+  assert.equal(ambiguous.ratedMetres, 0);
+  const material = assess(route(line), "drive", indexWays({ways: [
+    {...rated, smoothness: null, surface: "asphalt"},
+  ]}));
+  assert.equal(material.ambiguous, 0);
+  assert.equal(material.matched, 1);
+  assert.equal(material.coverage, 0);
+  assert.equal(material.score, null);
+  const undersized = route([[0, 0], [2, 0]]);
+  assert.equal(assess(undersized, "drive", indexWays({ways: [rated]})).limited, true);
+  const wrapped = route([[179.99, 0], [-179.99, 0]]);
+  assert.equal(assess(wrapped, "drive", indexWays({ways: [rated]})).matched, 0);
+});
+
+test("sparse segments intersect the Pune coverage instead of relying on vertices", () => {
+  assert.equal(regionFor(route([[73.68, 18.52], [74.04, 18.52]])).name, "Pune");
+  assert.equal(regionFor(route([[73.68, 18.8], [74.04, 18.8]])), undefined);
+  assert.equal(regionFor(route([[179, 18.52], [-179, 18.52]])), undefined);
+});
+
+test("confidence depends on rated edit dates and snapshot age, not material-only ways", () => {
+  const rated = {id: 1, highway: "secondary", smoothness: "good", edited: "2026-11-01", line: [[0, 0], [0.009, 0]]};
+  const material = {id: 2, highway: "secondary", surface: "asphalt", edited: "2000-01-01", line: [[0.009, 0], [0.01, 0]]};
+  const options = (road) => assess(route([[0, 0], [0.01, 0]]), "drive", indexWays({ways: [road, material]}));
+  const now = Date.parse("2027-01-01");
+  assert.equal(evidenceConfidence(options(rated), now, "2026-12-30"), "moderate");
+  assert.equal(evidenceConfidence(options({...rated, edited: "2000-01-01"}), now, "2026-12-30"), "low");
+  assert.equal(evidenceConfidence(options(rated), now, "2000-01-01"), "low");
 });

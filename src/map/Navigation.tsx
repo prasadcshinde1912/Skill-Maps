@@ -266,7 +266,7 @@ export default function Navigation({
     if (fly) engine.current?.map.flyTo({ center: place.point, zoom: area ? 14 : 18, duration: 800 });
   }
   function selectResult(place: Place) {
-    if (place.precision && place.precision !== "address") preview(place);
+    if (place.approximate || (place.precision && place.precision !== "address")) preview(place);
     else choose(place);
   }
   function pick(point: Point, fly = false) {
@@ -351,7 +351,9 @@ export default function Navigation({
       list(data.results);
       say(
         data.results.length
-          ? ""
+          ? data.results.every((place) => place.approximate || place.precision === "area" || place.precision === "nearby")
+            ? "Only approximate matches found. Review the map pin before using it."
+            : ""
           : "No matching place found. Try a more specific name, street or city. " +
               (submit ? "Tap the map to drop a pin." : "Press Enter to search or tap the map to drop a pin."),
       );

@@ -44,7 +44,7 @@ export function normalizeAddress(input: string) {
     .replace(/^(?:no\.?|#)\s*(?=[a-z]?-?\d)/i, "House ")
     .replace(/\bC\.\s*T\.\s*S\.?/gi, "CTS")
     .replace(
-      /\b(?:s\.?\s*no|sy\.?\s*no|s\.?\s*number|survey\s*(?:no|number)|survey)\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi,
+      /\b(?:s\.?\s*no|sr\.?\s*(?:no|number)|s\.?\s*r\.?\s*no|sy\.?\s*no|s\.?\s*number|survey\s*(?:no|number)|survey)\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi,
       "Survey ",
     )
     .replace(/\b(?:h\.?\s*no|house\s*(?:no|number)|house)\.?\s*[:#-]?\s*(?=[a-z]?-?\d)/gi, "House ")
@@ -74,9 +74,15 @@ export function addressPlan(input: string) {
   const bare = /^(\d+[a-z]?(?:[\/-][a-z0-9]+)*)\b/i.exec(text)?.[1];
   if (bare && bare !== pin) numbers.unshift({ kind: "house", number: bare.toLowerCase() });
   const detailed = !!numbers.length || context.test(text) || !!pin;
+  // Indian-style addresses sometimes end in a two-digit locality/postal
+  // shorthand. Keep it in the full query; it is NOT a six-digit PIN.
+  // Drop it only from explicit broad searches of numbered, locality-marked
+  // addresses. Such fallback hits may identify an area, never a building.
+  const shortSuffix = !!numbers.length && !pin &&
+    /\b(?:nagar|wasti|vasti|peth|chowk)\b/i.test(text) && /\s\d{2}$/.test(text);
   const broader: string[] = [];
   function add(query: string) {
-    const clean = query
+    const clean = (shortSuffix ? query.replace(/\s\d{2}$/, "") : query)
       .replace(/\s+/g, " ")
       .replace(/(,\s*)+/g, ", ")
       .replace(/^[, ]+|[, ]+$/g, "")
@@ -109,7 +115,7 @@ export function addressPlan(input: string) {
       // Without commas, use explicit component boundaries rather than guessing
       // how many words belong to a society, road or locality name.
       const after = text.split(
-        /\b(?:near|behind|opposite|landmark|village|society|apartments?|road|lane|colony)\b\s*:?/i,
+        /\b(?:near|behind|opposite|landmark|village|society|apartments?|road|lane|colony|nagar|wasti|vasti|peth|chowk)\b\s*:?/i,
       );
       if (after.length > 1) {
         const suffix = after.at(-1)!.trim();
@@ -120,6 +126,6 @@ export function addressPlan(input: string) {
     if (pin) add(pin);
     else if (chunks.length >= 2) add(chunks.at(-1)!);
   }
-  return { text, pin, numbers, detailed, broader: broader.slice(0, 2) };
+  return { text, pin, numbers, detailed, shortSuffix, broader: broader.slice(0, 2) };
 }
 export type AddressPlan = ReturnType<typeof addressPlan>;

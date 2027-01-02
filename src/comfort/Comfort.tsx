@@ -7,6 +7,7 @@ import {
   assess,
   choices,
   distribution,
+  evidenceConfidence,
   indexWays,
   samePath,
   type Candidate,
@@ -160,7 +161,7 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
   const [notice, say] = useState("");
   const [loadedAt, setLoadedAt] = useState(0);
   const pending = useRef<AbortController | null>(null);
-  const region = regionFor(base);
+  const region = regionFor(base) ?? options.map((o) => regionFor(o.route)).find(Boolean);
   const variants: Optimization[] = mode === "drive" ? ["short", "less_maneuvers"] : ["short"];
   useEffect(() => {
     function stopHidden() {
@@ -202,8 +203,9 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
     let grid: ReturnType<typeof indexWays> = new Map();
     let timestamp = 0;
     try {
-      if (region && list.some((o) => o.route.distance <= 100000)) {
-        const data = await load(region, signal);
+      const sample = list.filter((o) => o.route.distance <= 100000).map((o) => regionFor(o.route)).find(Boolean);
+      if (sample) {
+        const data = await load(sample, signal);
         grid = indexWays(data.extract);
         timestamp = data.loadedAt;
       }
@@ -268,13 +270,7 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
   const conditions = distribution(q.matches, "smoothness");
   const surfaces = distribution(q.matches, "surface");
   const snapshotDays = region ? Math.floor((loadedAt - Date.parse(region.date)) / 86400000) : 0;
-  const confidence = !q.coverage
-    ? "unknown"
-    : q.coverage >= 0.75 &&
-        q.score !== null &&
-        edits[0] >= new Date(loadedAt - 365 * 86400000).toISOString().slice(0, 10)
-      ? "moderate"
-      : "low";
+  const confidence = evidenceConfidence(q, loadedAt, region?.date ?? "");
   return (
     <section className={compact ? "comfort compact-road" : "comfort comparing"} aria-label="Comfort Route">
       <div className="road-title">
@@ -341,6 +337,14 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
         <div className="road-bar">
           <i style={{ width: 100 * Math.min(q.coverage, 1) + "%" }} />
         </div>
+        {!compact && !q.limited && loadedAt > 0 && (
+          <small>
+            Matched {percent(q.matched)} · {Math.round(q.ratedMetres)} m rated. {q.ambiguous > 0 && (
+              <>Parallel-road ambiguity {percent(q.ambiguous)}. </>
+            )}
+            Matched but ungraded {percent(Math.max(0, q.matched - q.coverage))}. No reliable match {percent(Math.max(0, 1 - q.matched - q.ambiguous))}.
+          </small>
+        )}
         {conditions.length > 0 && (
           <small>
             Rated stretches:{" "}
@@ -354,7 +358,7 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
           Confidence: {confidence} ·{" "}
           {q.limited
             ? "Over 100 km, no road assessment."
-            : !region
+            : !regionFor(current.route)
               ? "Outside sample. Road quality unknown."
               : q.coverage
                 ? percent(1 - q.coverage) + " unrated."
@@ -383,7 +387,8 @@ export default function Comfort({ base, mode, from, to, pick, compact, setCompac
           Fastest uses the lowest Geoapify ETA returned. Smoothest compares distance-weighted OSM smoothness
           grades. Balanced trades one grade for 10% more time. Choices can share a route. Comfort ranking
           needs at least two routes, each with 35% and 50 m rated, within 20 percentage points of the others.
-          Map matching is approximate. Surface alone does not establish condition. Edit dates are not
+          Map matching is approximate. Confidence describes the coverage and age of mapped evidence, not
+          current road safety or ride quality. Surface alone does not establish condition. Edit dates are not
           inspections.
         </small>
       </details>
