@@ -5,6 +5,12 @@ test.use({
   reducedMotion: "reduce",
   hasTouch: true,
 });
+async function enableSuggestions(page) {
+  await page.getByRole("button",{name:"Map privacy controls",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Map privacy controls"});
+  await dialog.getByRole("checkbox",{name:/Automatic search suggestions/}).check();
+  await dialog.getByRole("button",{name:"Done",exact:true}).click();
+}
 test("unconfigured server keeps coordinates available", async ({ page }) => {
   await page.goto(base);
   const input = page.getByRole("combobox");
@@ -48,6 +54,7 @@ for (const width of [1280, 375])
     });
     await page.goto(base);
     await expect(page.locator(".messages")).toBeEmpty({ timeout: 25000 });
+    await enableSuggestions(page);
     const input = page.getByRole("combobox");
     await input.fill("old");
     await expect.poll(() => requests.length).toBe(1);
@@ -96,9 +103,11 @@ test("no-match guidance and approximate full addresses survive keyboard selectio
   await page.goto(base);
   const input = page.getByRole("combobox");
   await input.fill("unknown");
+  await input.press("Enter");
   await expect(page.getByText(/No matching place found. Try a more specific/)).toBeVisible();
   await expect(page.getByRole("option")).toHaveCount(0);
   await input.fill("Example collage");
+  await input.press("Enter");
   const option = page.getByRole("option");
   await expect(option).toContainText("Approximate match");
   await expect(option).toContainText(address);
@@ -163,6 +172,7 @@ for (const width of [1280, 375])
     await page.locator(".place-info .accent").click();
     expect(requests).toEqual([]);
     await page.getByLabel("Starting point", { exact: true }).fill("Plot 99999, Synthetic District");
+    await page.getByLabel("Starting point", { exact: true }).press("Enter");
     await page.getByRole("option", { name: /Approximate locality/ }).tap();
     await expect(page.locator(".review")).toContainText("Tap the map");
     await expect(page.locator(".maplibregl-marker")).toHaveCount(1);

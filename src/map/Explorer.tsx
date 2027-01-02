@@ -2,7 +2,7 @@
 
 import { LegalLinks } from "../app/LegalLinks";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Radar, UsersRound, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Sun, X } from "lucide-react";
+import { Bookmark, Radar, UsersRound, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Shield, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
 import Live,{type Trip} from "./Live";
 import { locate } from "./location";
@@ -31,6 +31,8 @@ export default function Explorer() {
   const engine = useRef<ReturnType<typeof createMap>|null>(null);
   const pendingView=useRef<{zoom:number;bearing:number}|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const privacy = useRef<HTMLDialogElement>(null);
+  const [suggestionsEnabled,setSuggestionsEnabled] = useState(false);
   const [live,setLive]=useState<{trip?:Trip}|null>(null);
   const [proposal,propose]=useState<Trip|null>(null);
   const [notice,setNotice] = useState("");
@@ -153,6 +155,25 @@ export default function Explorer() {
     } finally {if(attempt===oneShot.current)setBusy(false)}
   }
 
+  function changeSuggestions(enabled:boolean){
+    if(!enabled)nav.current?.cancelSearch();
+    setSuggestionsEnabled(enabled);
+  }
+  function clearLocation(){
+    // Invalidate late one-shot fixes and unmount live/nearby/expert requests.
+    // Do not modify saved Favorites or the user's browser permission grant.
+    oneShot.current++;setBusy(false);setLive(null);propose(null);
+    setNearby(null);setExperts(null);dialog.current?.close();
+    nav.current?.reset();
+    engine.current?.map.stop();
+    engine.current?.clearPosition();
+    engine.current?.route(null);engine.current?.pin(null);engine.current?.origin(null);
+    engine.current?.map.jumpTo({center:initial,zoom:12.5,bearing:0});
+    privateView.current=false;
+    setNotice("Location and unsaved map selections cleared.");
+    privacy.current?.close();
+  }
+
   function begin(trip?:Trip){
     dialog.current?.close();propose(null);
     oneShot.current++;setBusy(false);setNotice("");
@@ -163,7 +184,7 @@ export default function Explorer() {
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
     {live&&<Live key={live.trip?"guidance":"location"} engine={engine} trip={live.trip} stop={message=>{setLive(null);setNotice(message??"")}}/>}
-    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} home={()=>{
+    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} suggestionsEnabled={suggestionsEnabled} openPrivacy={()=>privacy.current?.showModal()} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
     }}/>}
@@ -181,6 +202,7 @@ export default function Explorer() {
         engine.current.style(!dark);
         setDark(!dark);
       }} aria-label={dark?"Light map":"Dark map"}>{dark?<Sun/>:<Moon/>}<span>{dark?"Light map":"Dark map"}</span></button>
+      <button className="surface mode privacy-trigger" aria-label="Map privacy controls" aria-haspopup="dialog" title="Privacy controls" onClick={()=>privacy.current?.showModal()}><Shield/></button>
       {full!==null && <div className="surface"><Tool label={full?"Exit full screen":"Full screen"} action={()=>{
         (full?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>setNotice("Full screen unavailable."));
       }}>{full?<Minimize/>:<Maximize/>}</Tool></div>}
@@ -224,6 +246,24 @@ export default function Explorer() {
         if(!id)privateView.current=true;
         nav.current?.updateSaved(id,place);
       }}/>}
+    <dialog ref={privacy} className="map-privacy" aria-labelledby="map-privacy-title">
+      <Shield size={30}/><h2 id="map-privacy-title">Map privacy controls</h2>
+      <section>
+        <label className="privacy-toggle">
+          <span><strong>Automatic search suggestions</strong><small>Off by default. When on, partial address text is sent to Geoapify while you type.</small></span>
+          <input type="checkbox" checked={suggestionsEnabled} onChange={e=>changeSuggestions(e.target.checked)}/>
+        </label>
+        <p>Press Enter or Search to submit a place name. Coordinates and complete DIGIPINs are processed locally. This choice resets when you reload.</p>
+      </section>
+      <section>
+        <h3>Device location</h3>
+        <p>Stop GPS and clear the current position, unsaved search and route on this device. Saved places remain unchanged. Revoke the site’s location permission in browser settings to block future access.</p>
+        <button className="privacy-clear" onClick={clearLocation}>Stop and clear location</button>
+      </section>
+      <p>Map tiles still load from OpenFreeMap. These controls cannot recall data already sent to a provider.</p>
+      <LegalLinks/>
+      <div className="flex justify-end"><button className="accent" onClick={()=>privacy.current?.close()}>Done</button></div>
+    </dialog>
     <dialog ref={dialog} className="gps-consent" aria-labelledby="location-title" aria-describedby="location-use location-control" onCancel={()=>propose(null)}>
       <LocateFixed size={30}/><h2 id="location-title">{proposal?"Navigate from your location?":"Use your location?"}</h2>
       <p id="location-use">{proposal?<>Start {proposal.mode==="walk"?"walking":proposal.mode==="bicycle"?"cycling":"driving"} guidance to <strong>{proposal.destination.name}</strong>. Your current coordinates and destination go through SkillMap to Geoapify for a route and limited reroutes. Guidance recalculates from GPS using the chosen routing type. Path and comfort may change. Beta estimates exclude live traffic. Follow road signs and stay aware.</>:

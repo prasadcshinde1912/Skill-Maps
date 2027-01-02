@@ -27,7 +27,7 @@ for (const [width, colorScheme] of [
     });
     await page.goto(base + "/privacy");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
-    await expect(page.getByText(/no self-service account deletion/)).toBeVisible();
+    await expect(page.getByText(/Self-service account deletion requires/)).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(page.getByText("Skip to content")).toBeFocused();
     await page.keyboard.press("Enter");
@@ -93,4 +93,88 @@ test("permission links preserve the map and never grant access", async ({ page }
   }
   expect(await page.evaluate(() => window.attempts)).toBe(0);
   await expect(page.locator("canvas")).toHaveCount(1);
+});
+
+
+for (const width of [1280,375]) {
+  test("optional suggestions default off and withdrawal cancels late results " + width, async ({page}) => {
+    await page.setViewportSize({width,height:780});
+    const requests=[];
+    await page.addInitScript(()=>{
+      const fetchOriginal=window.fetch.bind(window);
+      window.suggestionAborts=0;
+      window.fetch=(url,init)=>{
+        if(url==="/api/navigation" && JSON.parse(init.body).action==="autocomplete")
+          init.signal.addEventListener("abort",()=>window.suggestionAborts++);
+        return fetchOriginal(url,init);
+      };
+    });
+    await page.route("**/api/navigation",async route=>{
+      const body=route.request().postDataJSON();requests.push(body);
+      if(body.text==="Slow fixture") await new Promise(r=>setTimeout(r,1200));
+      await route.fulfill({json:{results:[{name:body.text,address:"Synthetic City",point:[73.85,18.52]}]}}).catch(()=>{});
+    });
+    await page.goto(base);
+    const input=page.getByRole("combobox");
+    await input.fill("Private draft");
+    await expect(page.getByText(/Automatic suggestions are off. Press Enter to search./).last()).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(requests).toEqual([]);
+    await input.press("Enter");
+    await expect(page.getByRole("option")).toContainText("Private draft");
+    expect(requests.map(r=>r.action)).toEqual(["search"]);
+    await btn(page,"Map privacy controls").click();
+    const dialog=page.getByRole("dialog",{name:"Map privacy controls"});
+    const toggle=dialog.getByRole("checkbox",{name:/Automatic search suggestions/});
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await btn(dialog,"Done").click();
+    await input.fill("Slow fixture");
+    await expect.poll(()=>requests.at(-1)?.action).toBe("autocomplete");
+    await btn(page,"Map privacy controls").click();
+    await toggle.uncheck();
+    await btn(dialog,"Done").click();
+    await expect.poll(()=>page.evaluate(()=>window.suggestionAborts)).toBeGreaterThan(0);
+    await page.waitForTimeout(1300);
+    await expect(page.getByRole("option")).toHaveCount(0);
+    const count=requests.length;
+    await input.fill("Another private draft");
+    await page.waitForTimeout(700);
+    expect(requests.length).toBe(count);
+    await input.fill("39J49LL8T4");
+    await expect(page.getByRole("option")).toContainText("DIGIPIN");
+    expect(requests.length).toBe(count);
+    await page.reload();
+    await btn(page,"Map privacy controls").click();
+    await expect(toggle).not.toBeChecked();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("clear location invalidates a late fix and stops live watch",async({page})=>{
+  await page.addInitScript(()=>{
+    window.locationWatch={started:0,cleared:0};
+    Object.defineProperty(navigator,"geolocation",{value:{
+      getCurrentPosition(fn){window.deliverPosition=fn},
+      watchPosition(fn){window.locationWatch.started++;window.deliverWatch=fn;return 31},
+      clearWatch(){window.locationWatch.cleared++}
+    }});
+  });
+  await page.goto(base);
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await btn(page,"Locate me").click();
+  await btn(page.getByRole("dialog"),"Locate me").click();
+  await expect.poll(()=>page.evaluate(()=>typeof window.deliverPosition)).toBe("function");
+  await btn(page,"Map privacy controls").click();
+  await btn(page.getByRole("dialog",{name:"Map privacy controls"}),"Stop and clear location").click();
+  await page.evaluate(()=>window.deliverPosition({coords:{latitude:18.52,longitude:73.85,accuracy:10},timestamp:Date.now()}));
+  await expect(page.locator(".position")).toHaveCount(0);
+  await btn(page,"Locate me").click();
+  await btn(page,"Start live location").click();
+  await expect.poll(()=>page.evaluate(()=>window.locationWatch.started)).toBe(1);
+  await btn(page,"Map privacy controls").click();
+  await btn(page.getByRole("dialog",{name:"Map privacy controls"}),"Stop and clear location").click();
+  await expect.poll(()=>page.evaluate(()=>window.locationWatch.cleared)).toBe(1);
+  await expect(page.locator(".live-panel")).toHaveCount(0);
+  await expect(page.locator(".position")).toHaveCount(0);
 });

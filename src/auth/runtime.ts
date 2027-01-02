@@ -55,6 +55,18 @@ export function accountHandler(endpoint: "auth" | "favorites") {
           const mail = config.mail;
           if (!mail || !core) return;
           const { origin } = core;
+          // Deletion has an authenticated owner, unlike public recovery.
+          // Await provider acceptance before reporting a code request; failures
+          // invalidate the challenge in the deletion gateway.
+          if (message.kind === "delete-account") {
+            const result = await deliver(mail, origin, message);
+            if (result !== "accepted") {
+              mailRetryAt = Date.now() + 60000;
+              throw Error("Deletion verification unavailable");
+            }
+            return;
+          }
+
           after(async () => {
             const result = await deliver(mail, origin, message);
             if (result !== "accepted") {

@@ -19,13 +19,15 @@ export default function Privacy() {
                 considerably.
               </p>
               <p>
-                When search is configured, SkillMap sends place and address text to Geoapify for suggestions
-                after you pause typing, starting at three characters. Submitting a search can trigger broader
-                searches. Avoid entering private details. You can drop a pin instead.
+                Automatic search suggestions are off by default. When you turn them on in Map privacy controls,
+                SkillMap sends partial place and address text to Geoapify after you pause typing, starting at
+                three characters. Pressing Enter or Search submits your query and may trigger broader searches.
+                Turn off suggestions at any time; the setting resets on reload. Avoid entering private details.
+                You can drop a pin instead.
               </p>
               <p>
                 SkillMap reads complete coordinates and DIGIPINs locally. Incomplete text may trigger
-                suggestions. Choosing two stops for road directions sends their coordinates and travel mode
+                suggestions only if enabled. Choosing two stops for road directions sends their coordinates and travel mode
                 through SkillMap to Geoapify. Changing modes or comparing routes can send them again.
               </p>
               <p>
@@ -54,7 +56,8 @@ export default function Privacy() {
               <p>
                 Choose <strong>Stop</strong> or <strong>End navigation</strong>, or hide the tab, to end live
                 updates. Revoke location permission in your browser’s site settings to block future access.
-                This cannot recall data already sent.
+                Map privacy controls also stop GPS, discard pending location fixes and clear unsaved map
+                selections. Saved places are unchanged. This cannot recall data already sent.
               </p>
             </>
           ),
@@ -78,7 +81,8 @@ export default function Privacy() {
               <p>
                 A session cookie keeps you signed in. Sessions expire after seven days. In Account, you can
                 edit your display name, revoke other sessions or sign out. Signing out leaves your account and
-                Favorites in place.
+                Favorites in place. To permanently delete your account, request a one-time code at your
+                verified email and confirm from the same signed-in session.
               </p>
             </>
           ),
@@ -132,9 +136,11 @@ export default function Privacy() {
                 Expiry of a session or quota does not guarantee that its database records have been deleted.
               </p>
               <p>
-                There is no self-service account deletion or general consent-withdrawal process yet. A
-                retention schedule for account data, security records and backups, and a verified privacy
-                contact and complaints process, are still missing.
+                Self-service account deletion requires available email delivery, a verified account session and explicit
+                confirmation. It deletes the active profile, linked sign-in records, Favorites and sessions.
+                Copies may remain in backups or provider records. General consent withdrawal, assisted recovery
+                and erasure, a reviewed retention schedule and a verified privacy contact and complaints
+                process are still missing.
               </p>
               <p>
                 SkillMap does not verify age or obtain verified parental consent. Under-18 safeguards remain

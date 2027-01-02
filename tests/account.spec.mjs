@@ -116,5 +116,36 @@ test("search displays provider markup as literal text",async({page})=>{
   }}));
   await page.goto(base);
   await page.getByRole("combobox").fill("Sample");
+  await page.getByRole("combobox").press("Enter");
   await expect(page.getByRole("option")).toContainText(name);
+});
+
+test("permanent deletion requires explicit confirmation and offers cancellation",async({page})=>{
+  const calls=[];
+  await page.route("**/api/auth/**",route=>{
+    const path=new URL(route.request().url()).pathname.split("/").at(-1);
+    if(path==="status")return route.fulfill({json:{session:true,login:true,verification:true}});
+    if(path==="account")return route.fulfill({json:{name:"Fixture",email:"fixture@example.org",expiresAt:new Date(Date.now()+60000).toISOString()}});
+    calls.push({path,body:route.request().postDataJSON()});
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto(base);
+  await page.locator(".account-trigger").click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByRole("button",{name:"Delete account",exact:true}).click();
+  await expect(dialog.getByText(/You cannot undo this/)).toBeVisible();
+  await dialog.getByRole("button",{name:"Send deletion code"}).click();
+  await expect(dialog.getByLabel("Email deletion code")).toBeVisible();
+  await dialog.getByRole("button",{name:"Cancel deletion"}).click();
+  await expect(dialog.getByRole("button",{name:"Delete account",exact:true})).toBeVisible();
+  await dialog.getByRole("button",{name:"Delete account",exact:true}).click();
+  await dialog.getByRole("button",{name:"Send deletion code"}).click();
+  await dialog.getByLabel("Email deletion code").fill("A".repeat(22));
+  await dialog.getByLabel("Type DELETE to permanently delete your account").fill("WRONG");
+  await dialog.getByRole("button",{name:"Permanently delete account"}).click();
+  expect(calls.map(c=>c.path)).toEqual(["request-account-deletion","cancel-account-deletion","request-account-deletion"]);
+  await dialog.getByLabel("Type DELETE to permanently delete your account").fill("DELETE");
+  await dialog.getByRole("button",{name:"Permanently delete account"}).click();
+  await expect(dialog.getByRole("status")).toContainText("Account, saved places and sessions deleted");
+  expect(calls.at(-1)).toEqual({path:"confirm-account-deletion",body:{code:"A".repeat(22),confirmation:"DELETE"}});
 });

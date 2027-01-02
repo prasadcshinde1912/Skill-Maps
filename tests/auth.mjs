@@ -9,6 +9,7 @@ import * as schema from "../src/db/schema.ts";
 import {configuration,readiness} from "../src/auth/config.ts";
 import {createService} from "../src/auth/service.ts";
 import {gateway} from "../src/auth/gateway.ts";
+import {accountDeletion} from "../src/auth/deletion.ts";
 import {postgresLimiter} from "../src/auth/limits.ts";
 import {favorites} from "../src/saved/gateway.ts";
 import {deliver} from "../src/auth/mail.ts";
@@ -210,4 +211,105 @@ test("Better Auth + PostgreSQL: migration, verification, isolation, recovery and
   const limited=instance();
   await client.exec("UPDATE auth_budget SET full_at=now()+interval '80 seconds' WHERE slot BETWEEN 10 AND 65545");
   assert.equal((await call(limited,login,a)).status,429);
+});
+
+test("account deletion requires same-session fresh email proof and removes only the confirmed account",async t=>{
+  const client=new PGlite();
+  t.after(()=>client.close());
+  const db=drizzle(client,{schema});
+  await migrate(db,{migrationsFolder:"./drizzle"});
+  await client.exec(`CREATE ROLE deletion_runtime;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON "user", session, account, verification TO deletion_runtime;
+    GRANT SELECT, INSERT, UPDATE ON auth_budget TO deletion_runtime;
+    GRANT EXECUTE ON FUNCTION public.admit_auth(integer,integer,integer,integer,integer,integer) TO deletion_runtime;
+    GRANT SELECT, INSERT, DELETE, UPDATE(name, updated_at) ON favorite TO deletion_runtime;
+    GRANT SELECT, INSERT, UPDATE(full_at) ON favorite_budget TO deletion_runtime;
+    SET ROLE deletion_runtime`);
+  const messages=[];
+  let failDelivery=false;
+  const send=async message=>{messages.push(message);if(failDelivery&&message.kind==="delete-account")throw Error("fixture failure");};
+  const service=createService(db,config,send);
+  const admit=postgresLimiter(client.query.bind(client),config.core.secret);
+  const create=(cfg=config)=>gateway(cfg,()=>service,admit,()=>true,accountDeletion(cfg,()=>service,()=>db,admit,send,()=>true));
+  const handle=create();
+  const run=(path,body,cookie,from)=>call(handle,path,body,cookie,from);
+  const password="synthetic deletion fixture";
+  async function signup(email) {
+    assert.equal((await run("sign-up/email",{email,name:"Fixture",password})).status,202);
+    assert.equal((await run("verify-email",{token:messages.at(-1).token})).status,200);
+    return cookies(await run("sign-in/email",{email,password}));
+  }
+  const email="delete@example.org", otherEmail="retain@example.org";
+  const first=await signup(email),second=await signup(otherEmail);
+  const otherSession=cookies(await run("sign-in/email",{email,password}));
+  const [{id}]=await db.select().from(schema.user).where(eq(schema.user.email,email));
+  const [{id:otherId}]=await db.select().from(schema.user).where(eq(schema.user.email,otherEmail));
+  // Model a Google-only account using synthetic linked DB records, no provider call.
+  await db.delete(schema.account).where(eq(schema.account.userId,id));
+  await db.insert(schema.account).values({id:"mock-google",userId:id,accountId:"mock-provider-id",providerId:"google"});
+  await db.insert(schema.favorite).values([{id:"delete-pin",userId:id,slot:1,name:"Fixture",address:"",approximate:false,lng:0,lat:0},
+    {id:"retain-pin",userId:otherId,slot:1,name:"Fixture",address:"",approximate:false,lng:0,lat:0}]);
+  await db.insert(schema.favoriteBudget).values({userId:id,fullAt:new Date()});
+  await db.insert(schema.verification).values({id:"reset-fixture",identifier:"synthetic-reset",value:id,expiresAt:new Date(Date.now()+60000)});
+  const ask="request-account-deletion",cancel="cancel-account-deletion",finish="confirm-account-deletion";
+  const proof=code=>({code,confirmation:"DELETE"});
+  assert.equal((await run("delete-user",{},first)).status,404);
+  assert.equal((await run(ask,{})).status,401);
+  assert.equal((await run(ask,{},first,"https://other.invalid")).status,403);
+  assert.equal((await run(ask,{email:otherEmail},first)).status,400);
+  const noMail=create(configuration({...env,EMAIL_FROM:""}));
+  assert.equal((await call(noMail,ask,{},first)).status,503);
+  failDelivery=true;
+  assert.equal((await run(ask,{},first)).status,503);
+  const failedCode=messages.at(-1).token;
+  failDelivery=false;
+  assert.equal((await run(finish,proof(failedCode),first)).status,400);
+  await client.exec("UPDATE auth_budget SET full_at=now()-interval '1 day'");
+  const response=await run(ask,{},first);
+  assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{ok:true});
+  assert.equal(messages.at(-1).email,email);
+  assert.equal(messages.at(-1).kind,"delete-account");
+  const code=messages.at(-1).token;
+  const rows=await db.select().from(schema.verification);
+  assert.ok(rows.every(row=>!row.value.includes(code)&&!row.identifier.includes(code)));
+  assert.equal((await run(finish,{code,confirmation:"no"},first)).status,400);
+  assert.equal((await run(finish,proof(code),otherSession)).status,400);
+  assert.equal((await run(finish,proof(code),second)).status,400);
+  assert.equal((await run(cancel,{},first)).status,200);
+  assert.equal((await run(finish,proof(code),first)).status,400);
+  // Reset fixture budget between independent scenarios, never production.
+  await client.exec("UPDATE auth_budget SET full_at=now()-interval '1 day'");
+  assert.equal((await run(ask,{},first)).status,202);
+  const expired=messages.at(-1).token;
+  assert.notEqual(expired,code);
+  await client.exec("UPDATE verification SET expires_at=now()-interval '1 day' WHERE identifier LIKE 'skillmap-delete:%'");
+  assert.equal((await run(finish,proof(expired),first)).status,400);
+  assert.equal((await run(ask,{},first)).status,202);
+  const finalCode=messages.at(-1).token;
+  assert.equal((await run(ask,{},first)).status,429);
+  const done=await run(finish,proof(finalCode),first);
+  assert.equal(done.status,200);
+  assert.match(done.headers.get("set-cookie"),/Max-Age=0/);
+  assert.equal((await run(finish,proof(finalCode),first)).status,401);
+  for(const table of [schema.account,schema.session,schema.favorite,schema.favoriteBudget]) {
+    assert.equal((await db.select().from(table).where(eq(table.userId,id))).length,0);
+  }
+  assert.equal((await db.select().from(schema.user).where(eq(schema.user.id,id))).length,0);
+  assert.equal((await db.select().from(schema.verification)).filter(row=>row.value===id||row.identifier.startsWith("skillmap-delete:")).length,0);
+  assert.equal((await run("account",undefined,otherSession)).status,401);
+  assert.equal((await run("account",undefined,second)).status,200);
+  assert.equal((await db.select().from(schema.favorite).where(eq(schema.favorite.userId,otherId))).length,1);
+  // Credential account uses the exact same fresh-email proof. Revocation
+  // invalidates a proof from the revoked session before permanent deletion.
+  assert.equal((await run(ask,{},second)).status,202);
+  const oldCode=messages.at(-1).token;
+  const retainedSession=cookies(await run("sign-in/email",{email:otherEmail,password}));
+  assert.equal((await run("revoke-other-sessions",{},retainedSession)).status,200);
+  assert.equal((await run(finish,proof(oldCode),second)).status,401);
+  assert.equal((await run(finish,proof(oldCode),retainedSession)).status,400);
+  assert.equal((await run(ask,{},retainedSession)).status,202);
+  assert.equal((await run(finish,proof(messages.at(-1).token),retainedSession)).status,200);
+  assert.equal((await db.select().from(schema.user)).length,0);
+  assert.equal((await db.select().from(schema.favorite)).length,0);
 });

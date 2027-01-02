@@ -229,3 +229,23 @@ main:has(.provider-card) .messages {top:auto;bottom:calc(var(--bottom) + 58px)}
 @media(max-height:480px) {
   main:has(.messages:not(:empty)) .provider-card {display:none}
 }
+
+/* Privacy is always reachable, even after dismissing the map notice. */
+.appearance .privacy-trigger {width:44px;padding:0;display:grid;place-items:center;flex:none;color:var(--blue)}
+.map-privacy {max-height:calc(100dvh - 24px);overflow:auto}
+.map-privacy section {padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}
+.map-privacy h3,.map-privacy strong {font-weight:650}
+.map-privacy p {font-size:13px;line-height:1.45;margin:8px 0 14px}
+.privacy-toggle {display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer}
+.privacy-toggle span {min-width:0}
+.privacy-toggle small {display:block;font-size:13px;color:var(--muted);line-height:1.45;margin-top:3px}
+.privacy-toggle input[type=checkbox] {width:20px;height:20px;flex:none;accent-color:#204fe5}
+.map-privacy .privacy-clear {border:1px solid var(--line);color:var(--blue);width:100%;text-align:left}
+.provider-card .privacy-inline,.route-disclosure .privacy-inline {display:inline;padding:0;min-height:32px;color:var(--blue);font-size:13px;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+@media(max-height:480px) and (min-width:501px){
+ .appearance {gap:5px}
+ .bar,.planner {width:min(380px,calc(100% - 262px))}
+}
+@media(max-height:560px) and (max-width:720px){
+ .appearance {gap:5px}
+}

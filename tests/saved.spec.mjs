@@ -99,7 +99,7 @@ test("real local session and Favorites handlers across desktop, touch and logout
     await dialog.getByLabel("Email address").fill(email);
     await dialog.getByLabel("Password", { exact: true }).fill(password);
     await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page.getByText("Your account")).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Your account",exact:true})).toBeVisible();
     await page.keyboard.press("Escape");
     await button("Saved places").click();
     await expect(page.getByText("Your first favorite")).toBeVisible();
@@ -152,6 +152,7 @@ test("real local session and Favorites handlers across desktop, touch and logout
     await input.fill("Fixture landmark");
     await input.press("Enter");
     await page.getByRole("option").tap();
+    await button("Use this pin").tap();
     await button("Save to Favorites").tap();
     await button("Save favorite").tap();
     await dialog.getByText("Directions", { exact: true }).first().tap();

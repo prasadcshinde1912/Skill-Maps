@@ -6,6 +6,7 @@ import type { Send } from "./mail.ts";
 import { createService } from "./service.ts";
 import { postgresLimiter, type Limiter } from "./limits.ts";
 import { gateway } from "./gateway.ts";
+import { accountDeletion } from "./deletion.ts";
 import { favorites } from "../saved/gateway.ts";
 
 // Everything that can retain a database handle belongs to the same lifetime.
@@ -46,7 +47,7 @@ export function accountScope(
   };
 
   return {
-    auth: gateway(config, auth, admit, mailAvailable),
+    auth: gateway(config, auth, admit, mailAvailable, accountDeletion(config, auth, database, admit, send, mailAvailable)),
     favorites: favorites(config, auth, database),
     async close() {
       if (closed) return;

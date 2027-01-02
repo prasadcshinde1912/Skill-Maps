@@ -2,6 +2,7 @@ import {z} from "zod";
 import {readiness,type Config} from "./config.ts";
 import type {Limiter} from "./limits.ts";
 import {readJson} from "../security/body.ts";
+import type {accountDeletion} from "./deletion.ts";
 
 const email=z.email().max(254).toLowerCase();
 const password=z.string().min(12).max(128);
@@ -74,10 +75,15 @@ export async function verifiedSession(service:Service,origin:string,headers:Head
   return current as {user:{id:string;name:string;email:string};session:{id:string;expiresAt:string}};
 }
 
-export function gateway(config:Config,service:()=>Service,admit:Limiter,mailAvailable=()=>true) {
+export function gateway(config:Config,service:()=>Service,admit:Limiter,mailAvailable=()=>true, deletion?:ReturnType<typeof accountDeletion>) {
   const features=readiness(config);
   return async (req:Request)=>{
     const url=new URL(req.url);
+    const path=url.pathname.slice("/api/auth/".length);
+    if(deletion && ["request-account-deletion","cancel-account-deletion","confirm-account-deletion"].includes(path)) {
+      return deletion(req,path as Parameters<typeof deletion>[1]);
+    }
+
     const action=url.pathname.slice("/api/auth/".length) as Action | "status" | "account" | typeof callback;
     const get=action==="status"||action==="account"||action===callback;
     if(!url.pathname.startsWith("/api/auth/") || (!get&&!Object.hasOwn(inputs,action)) ||

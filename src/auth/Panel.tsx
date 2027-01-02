@@ -31,7 +31,7 @@ async function request(path:string,body?:object,signal?:AbortSignal) {
   });
   if(response.status===429) throw new RateLimited(response.headers.get("retry-after")??"");
   if(!response.ok) throw response.status;
-  if(["sign-in/email","sign-out","reset-password"].includes(path)) sessionChanged();
+  if(["sign-in/email","sign-out","reset-password","confirm-account-deletion"].includes(path)) sessionChanged();
   return response.json();
 }
 
@@ -52,6 +52,8 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
   const [visible,setVisible]=useState(false);
   const [loading,setLoading]=useState(true);
   const [retry,setRetry]=useState(0);
+  const [deleting,setDeleting]=useState(false);
+  const [challenge,setChallenge]=useState(false);
   function dismiss() {
     dialog.current?.close();
     close();
@@ -62,7 +64,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
     mode==="profile"?!!profile:mode==="resend"||mode==="verify"?features.verification:features.recovery);
 
   function go(next:Mode,message="") {
-    setMode(next);setVisible(false);setNotice(message);
+    setMode(next);setVisible(false);setNotice(message);setDeleting(false);setChallenge(false);
   }
   useGSAP(()=>{
     if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -158,6 +160,39 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
     } finally {lock.current=false;setBusy(false);}
   }
 
+  async function deletion(action:"request"|"cancel"|"confirm",event?:FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if(lock.current||!profile) return;
+    lock.current=true;setBusy(true);setNotice("");
+    const signal=controller.current!.signal;
+    try {
+      let body={};
+      if(action==="confirm") {
+        const form=event!.currentTarget;
+        const code=form.elements.namedItem("deletionCode") as HTMLInputElement;
+        const confirm=form.elements.namedItem("deletionConfirm") as HTMLInputElement;
+        body={code:code.value.trim(),confirmation:confirm.value};
+        code.value="";confirm.value="";
+      }
+      await request(action+"-account-deletion",body,signal);
+      if(action==="request") {
+        setChallenge(true);setNotice("Code requested. Check your verified email. Delivery isn’t confirmed.");
+      } else if(action==="cancel") {
+        setChallenge(false);setDeleting(false);setNotice("Deletion canceled.");
+      } else {
+        setProfile(undefined);setName("");setEmail("");signed(false);
+        go("login","Account, saved places and sessions deleted.");
+      }
+    } catch(code) {
+      if(signal.aborted) return;
+      if(code===401||code===403) {
+        sessionChanged();setProfile(undefined);setName("");signed(false);go("login","Session unavailable. Sign in again.");
+      } else setNotice(code instanceof RateLimited?"Too many attempts. Wait and try again.":
+        code===400?"Code invalid, canceled or expired. Request a new one.":
+        "Deletion service unavailable. No deletion is confirmed; reopen your account before retrying.");
+    } finally {lock.current=false;setBusy(false);}
+  }
+
   return <dialog className="account" aria-labelledby="account-title" ref={dialog}
     onCancel={event=>{event.preventDefault();dismiss();}}>
     <div className="flex items-center justify-between">
@@ -167,8 +202,8 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
     <div className="account-body">
       <h2 id="account-title" ref={title} tabIndex={-1}>{titles[mode]}</h2>
       <div className="data-notice">
-        {mode==="profile" ? "Signing out leaves your account and Favorites in place. Account deletion is not available here." :
-          mode==="signup" ? "Creating an account stores your name, email and password hash. Resend handles verification email. Sign-in uses a session cookie. Account deletion is not available yet." :
+        {mode==="profile" ? "Signing out leaves your account and Favorites in place. Account deletion requires a new email code and permanent confirmation." :
+          mode==="signup" ? "Creating an account stores your name, email and password hash. Resend handles verification email. Sign-in uses a session cookie. Account deletion is available from your profile with email verification." :
           mode==="login" ? "Signing in uses your account details and a session cookie for up to seven days. You can explore without signing in." :
           "SkillMap uses your email or link to verify your identity. Resend handles account emails."}
         {features?.google && (mode==="login"||mode==="signup") && " Google sign-in shares profile details and your verified email with SkillMap."}
@@ -182,7 +217,7 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
         {!features?<button onClick={()=>{setLoading(true);setNotice("");setRetry(retry+1);}}>Retry</button>:<>
           {mode==="profile"&&<p>{profile?.email} · Verified</p>}
           {mode==="verify"&&<p>Confirm this email address for your account.</p>}
-          <form key={mode} onSubmit={submit} aria-busy={busy}>
+          {!deleting && <form key={mode} onSubmit={submit} aria-busy={busy}>
             <fieldset disabled={busy||!allowed}>
               {(mode==="signup"||mode==="profile")&&<label>Display name
                 <input autoComplete="name" name="name" required maxLength={80} pattern=".*\S.*" value={name} onChange={e=>setName(e.target.value)}/>
@@ -201,7 +236,20 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
               </label>}
               <button className="accent">{busy?"Please wait…":buttons[mode]}</button>
             </fieldset>
-          </form>
+          </form>}
+          {mode==="profile"&&deleting&&<section aria-label="Delete account">
+            <p>Delete your account permanently? This removes your SkillMap profile, linked sign-in records, saved places and all sessions from the active database. You cannot undo this. Backups and provider records may remain.</p>
+            {!features.verification||features.mailInterrupted?<p>Verified email delivery is unavailable. Deletion is blocked until it is available.</p>:
+              <button disabled={busy} onClick={()=>deletion("request")}>{challenge?"Request a new code":"Send deletion code"}</button>}
+            {challenge&&<form onSubmit={event=>deletion("confirm",event)} aria-busy={busy}>
+              <fieldset disabled={busy}>
+                <label>Email deletion code<input name="deletionCode" autoComplete="one-time-code" required maxLength={22} minLength={22}/></label>
+                <label>Type DELETE to permanently delete your account<input name="deletionConfirm" autoComplete="off" required pattern="DELETE" maxLength={6}/></label>
+                <button className="accent">Permanently delete account</button>
+              </fieldset>
+            </form>}
+            <button disabled={busy} onClick={()=>deletion("cancel")}>Cancel deletion</button>
+          </section>}
           <div className="auth-links">
             {(mode==="login"||mode==="signup")&&<>
               <button className="google" disabled={!features.google||busy} onClick={()=>submit(undefined,"google")}>
@@ -213,10 +261,11 @@ export default function Panel({entry,close,signed,beforeGoogle}:{
               <button disabled={busy} onClick={()=>go("forgot")}>Forgot password?</button>
               <button disabled={busy} onClick={()=>go("resend")}>Resend verification</button>
             </>}
-            {mode==="profile"?<>
+            {mode==="profile"&&!deleting?<>
+              <button disabled={busy} onClick={()=>{setDeleting(true);setNotice("");}}>Delete account</button>
               <button disabled={busy} onClick={()=>submit(undefined,"revoke")}>Revoke other sessions</button>
               <button disabled={busy} onClick={()=>submit(undefined,"logout")}>Sign out</button>
-            </>:mode!=="login"&&mode!=="signup"&&<button disabled={busy} onClick={()=>go("login")}>Back to sign in</button>}
+            </>:mode!=="profile"&&mode!=="login"&&mode!=="signup"&&<button disabled={busy} onClick={()=>go("login")}>Back to sign in</button>}
           </div>
         </>}
       </>}

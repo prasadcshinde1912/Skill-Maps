@@ -109,6 +109,7 @@ export type Controls = {
   stopLabel: string;
   pick: (point: Point) => void;
   reset: () => void;
+  cancelSearch: () => void;
 };
 export default function Navigation({
   ref,
@@ -117,6 +118,8 @@ export default function Navigation({
   home,
   save,
   navigate,
+  suggestionsEnabled,
+  openPrivacy,
 }: {
   ref: Ref<Controls>;
   engine: RefObject<ReturnType<typeof createMap> | null>;
@@ -124,6 +127,8 @@ export default function Navigation({
   home: () => void;
   save: (place: Place) => void;
   navigate: (destination: Place, mode: Mode, optimization?: Optimization) => void;
+  suggestionsEnabled: boolean;
+  openPrivacy: () => void;
 }) {
   const [showNotice, setShowNotice] = useState(true);
   const [planning, plan] = useState(false);
@@ -277,6 +282,7 @@ export default function Navigation({
   useImperativeHandle(ref, () => ({
     pick,
     reset,
+    cancelSearch: cancel,
     stopLabel: planning ? (field === "from" ? "Use as start" : "Use as destination") : "Directions",
     updateSaved(id, place) {
       if (!id && place) {
@@ -337,6 +343,12 @@ export default function Navigation({
     }
     if (query.length < 3) {
       if (submit) say("Enter at least 3 characters.");
+      return;
+    }
+    // Local coordinate/DIGIPIN handling above remains available. Partial text
+    // never leaves this browser until the visitor opts into suggestions.
+    if (!submit && !suggestionsEnabled) {
+      say("Automatic suggestions are off. Press Enter to search.");
       return;
     }
     const controller = new AbortController();
@@ -464,7 +476,8 @@ export default function Navigation({
   return (
     <>
       <span className="sr-only" id="search-disclosure">
-        When configured, Geoapify receives partial search text for suggestions and stop coordinates for road directions.
+        Geoapify receives submitted place searches and stop coordinates for road directions.
+        {suggestionsEnabled ? " Automatic suggestions are enabled and send partial text." : " Automatic suggestions are off. Press Enter to search."}
       </span>
       <header className="surface bar flex items-center">
         <button
@@ -541,7 +554,10 @@ export default function Navigation({
       {showNotice && !planning && !to && !suggestions && (
         <aside className="surface provider-card" aria-label="Map data notice">
           <div>
-            OpenFreeMap sees your IP and viewed area. When enabled, suggestions send partial searches to Geoapify as you type.
+            OpenFreeMap sees your IP and viewed area. {suggestionsEnabled
+              ? "Automatic suggestions send partial searches to Geoapify as you type."
+              : "Automatic suggestions are off. Press Enter to search with Geoapify."}
+            <button className="privacy-inline" type="button" onClick={openPrivacy}>Privacy controls</button>
             <LegalLinks />
           </div>
           <button aria-label="Dismiss map notice" onClick={() => setShowNotice(false)}><X size={17}/></button>
@@ -608,7 +624,9 @@ export default function Navigation({
           )}
           {planning && (!from || !to) && !suggestions && (
             <div className="route-disclosure">
-              When configured, Geoapify receives text for suggestions and both stop coordinates for road routes.
+              Geoapify receives submitted searches and both stop coordinates for road routes.
+              {suggestionsEnabled ? " Suggestions send partial text." : " Press Enter to search; suggestions are off."}
+              <button className="privacy-inline" type="button" onClick={openPrivacy}>Privacy controls</button>
               <LegalLinks />
             </div>
           )}

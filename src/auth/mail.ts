@@ -1,12 +1,13 @@
 import type { Config } from "./config.ts";
 
-export type Message = {kind:"verify"|"reset"|"changed"; email:string; token?:string};
+export type Message = {kind:"verify"|"reset"|"changed"|"delete-account"; email:string; token?:string};
 export type Send = (message:Message)=>Promise<void>;
 
 export async function deliver(mail:NonNullable<Config["mail"]>, origin:string, message:Message) {
   const {email,kind,token}=message;
-  const subject = {verify:"Verify your email", reset:"Reset your password", changed:"Password changed"}[kind];
-  const text = kind==="changed" ?
+  const subject = {verify:"Verify your email", reset:"Reset your password", changed:"Password changed", "delete-account":"Confirm account deletion"}[kind];
+  const text = kind==="delete-account" ?
+    `Your SkillMap account deletion code: ${token}\n\nEnter it in the original signed-in account dialog within 10 minutes. This is irreversible. If you did not request deletion, ignore this message.\nNever share this code.` : kind==="changed" ?
     "Your SkillMap password was reset. Existing sessions were revoked. If this was unexpected, recover your account immediately." :
     `${subject} within ${kind==="verify"?60:15} minutes:\n${origin}/#${kind}=${encodeURIComponent(token!)}\n\nIf you didn't request this, ignore this message.`;
   try {
