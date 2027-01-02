@@ -2,6 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import { Pool } from "pg";
 import { configuration } from "./config.ts";
+import { renderAccountRequest } from "./render-origin.ts";
 import { deliver } from "./mail.ts";
 import { accountScope, handleAccount } from "./scope.ts";
 
@@ -35,6 +36,9 @@ function openPool(database: string) {
 
 export function accountHandler(endpoint: "auth" | "favorites") {
   return async (request: Request) => {
+    const canonical = renderAccountRequest(request, process.env);
+    if (!canonical) return Response.json({error:"Request declined"},{status:403,
+      headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
     let reserved = false;
     function create() {
       const config = configuration(process.env);
@@ -81,7 +85,7 @@ export function accountHandler(endpoint: "auth" | "favorites") {
     }
     try {
       const scope = worker ? create() : (nodeScope ??= create());
-      return await handleAccount(scope, endpoint, request, worker);
+      return await handleAccount(scope, endpoint, canonical, worker);
     } finally {
       if (reserved) shared.skillMapActivePools = shared.skillMapActivePools! - 1;
     }
