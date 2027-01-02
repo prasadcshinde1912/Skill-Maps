@@ -39,6 +39,10 @@ npm start
 
 Stop dev before starting production on the same port. Serve `public/` alongside the Next build, including the generated MapLibre worker. Use HTTPS and preserve the configured headers. The default Node build uses local SQLite. No Cloudflare account is needed.
 
+### Free Render beta preparation
+
+The opt-in [Render beta Blueprint](render.beta.yaml) selects one Free Node web service and no paid resources. It does not provision any database or deploy anything by itself. Start with guest-only map access; live accounts and routing are separate approval-gated configurations described in the [Render beta runbook](docs/render-beta.md).
+
 ### Local Worker verification
 
 Use a clean working copy without environment files, provider credentials or private assets, with dependencies installed. On Linux run these checks serially.

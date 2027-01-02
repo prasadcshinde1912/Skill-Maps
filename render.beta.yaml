@@ -1,0 +1,28 @@
+# Opt-in guest beta only. Select this file explicitly when creating a Blueprint.
+# No databases, disks, paid services, domains, credentials or automatic deploys.
+services:
+  - type: web
+    name: skillmap-beta
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && NODE_OPTIONS=--max-old-space-size=1536 npm run build
+    startCommand: node scripts/render-beta-preflight.mjs && node --max-old-space-size=320 node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port "$PORT"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.5
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: SKILLMAP_STANDALONE
+        value: "1"
+      - key: SKILLMAP_BUDGET_BACKEND
+        value: postgres
+      - key: SKILLMAP_BETA_ALLOW_ACCOUNTS
+        value: "0"
+      - key: SKILLMAP_BETA_ALLOW_PROVIDER
+        value: "0"
+      - key: AUTH_REFILL_FACTOR
+        value: "4"

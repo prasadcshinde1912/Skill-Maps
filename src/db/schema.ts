@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, timestamp, index, unique, check, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, timestamp, index, unique, check, integer, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -81,3 +81,24 @@ export const favoriteBudget = pgTable("favorite_budget", {
   userId: owner().primaryKey(),
   fullAt: time("full_at").notNull(),
 });
+
+// PostgreSQL standalone provider quota. Migration creates no allowance; an
+// operator provisions known scopes only after reconciling prior reservations.
+export const requestBudgetScope = pgTable("request_budget_scope", {
+  scope: text("scope").primaryKey(),
+  version: integer("version").notNull(),
+}, t => [
+  check("request_budget_scope_name", sql`${t.scope} IN ('navigation','experts')`),
+  check("request_budget_scope_version", sql`${t.version} > 0`),
+]);
+export const requestBudgetAttempt = pgTable("request_budget_attempt", {
+  id: uuid("id").primaryKey(),
+  scope: text("scope").notNull().references(() => requestBudgetScope.scope),
+  reservedAt: time("reserved_at").notNull(),
+  credits: integer("credits").notNull(),
+  settled: boolean("settled").notNull(),
+}, t => [
+  check("request_budget_credits", sql`${t.credits} BETWEEN 1 AND 101 AND (${t.settled} OR ${t.credits}=101)`),
+  check("request_budget_time", sql`isfinite(${t.reservedAt})`),
+  index("request_budget_scope_time").on(t.scope,t.reservedAt),
+]);

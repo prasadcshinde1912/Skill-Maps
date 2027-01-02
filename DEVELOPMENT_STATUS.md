@@ -1,5 +1,11 @@
 # SkillMap checkpoint — 2027-01-02
 
+## Free Render beta preparation · January 2
+
+From clean main `6524811`. An opt-in [free Render guest-only Blueprint](render.beta.yaml), guarded startup preflight, shallow liveness endpoint and [staging runbook](docs/render-beta.md) are ready. Explicit PostgreSQL quota mode preserves the existing 4-per-second and rolling 2,400-credit limits across restarts. Migration 0003 creates isolated tables and two restricted database functions, seeds no scopes, uses row locking and server time, and allows one-shot route settlement. Dedicated runtime credentials and manual reconciled provisioning are required. Existing SQLite and Worker modes remain intact; invalid/missing PostgreSQL configuration never creates a fallback quota file.
+
+99 automated tests passed, one unrelated native PostgreSQL test skipped (local `initdb` unavailable). PGlite fixtures serialize simulated concurrent attempts and test scope isolation, denied runtime table access, missing/incompatible ledgers, credit boundaries and replay/expiry. Independent PostgreSQL connections, hosted transport and Neon role grants still need controlled staging verification. Typecheck, migration manifest check, focused lint, isolated Next production build and source/browser bundle scans passed. A credential-free loopback guest preview returned health and map HTTP 200, disabled account and expert features and HTTP 503 for unconfigured navigation, with no local quota database created. Runtime capped at 320 MiB JS heap; actual Render memory/cold-start/CPU behavior unverified. No new hosting resources, real database migrations, API calls, credentials or purchases.
+
 ## Account and map privacy controls · January 2
 
 From clean main `a172e03`. Map privacy controls are available from the map and the search notice. Remote autocomplete is off by default, opt-in only for the current page; turning it off cancels pending searches. Explicit submitted searches and locally decoded coordinates/DIGIPINs remain available. Stop and clear location invalidates late GPS fixes, stops live watches, closes optional discovery and removes unsaved map selections. Saved Favorites remain intact. The browser's device-location permission and already-sent provider data are not revoked by SkillMap.
