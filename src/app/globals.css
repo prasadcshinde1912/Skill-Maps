@@ -243,7 +243,8 @@ main:has(.provider-card) .messages {top:auto;bottom:calc(var(--bottom) + 58px)}
 .privacy-toggle small {display:block;font-size:13px;color:var(--muted);line-height:1.45;margin-top:3px}
 .privacy-toggle input[type=checkbox] {width:20px;height:20px;flex:none;accent-color:#204fe5}
 .map-privacy .privacy-clear {border:1px solid var(--line);color:var(--blue);width:100%;text-align:left}
-.provider-card .privacy-inline,.route-disclosure .privacy-inline {display:inline;padding:0;min-height:32px;color:var(--blue);font-size:13px;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.provider-card .privacy-inline,.route-disclosure .privacy-inline,.review .privacy-inline {display:inline;padding:0;min-height:32px;color:var(--blue);font-size:13px;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.planner .review a.privacy-inline {display:inline-flex;align-items:center;margin:4px 0;padding:4px 0}
 @media(max-height:480px) and (min-width:501px){
  .appearance {gap:5px}
  .bar,.planner {width:min(380px,calc(100% - 262px))}

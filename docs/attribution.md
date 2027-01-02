@@ -10,3 +10,5 @@ The [Comfort Route Pune road extract](../public/comfort/pune-20261230.json) is �
 - Better Auth, pg, Zod, server-only and Drizzle Kit: MIT. Drizzle ORM and test-only PGlite: Apache-2.0. PostgreSQL has its own license. GSAP and @gsap/react use the [GSAP Standard License](https://gsap.com/standard-license/); review its redistribution terms separately. Resend, Google and Neon service terms apply when enabled.
 - `package-lock.json` records transitive package versions and license metadata, including platform-specific native dependencies. Check installed package LICENSE and NOTICE files before binary distribution.
 - [Geoapify](https://www.geoapify.com/) provides optional search and routing. Retain the visible linked “Powered by Geoapify” and OpenStreetMap credits. Check [plan conditions](https://www.geoapify.com/pricing/) and upstream data terms before release.
+
+The [Pune and PCMC search index](../public/places/pune-20270102.json) is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), shared under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [source, coverage and correction instructions](local-places.md).

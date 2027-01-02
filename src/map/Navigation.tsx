@@ -26,13 +26,18 @@ import {
   X,
 } from "lucide-react";
 import { gsap } from "gsap";
-import { coordinates, appName, type Point } from "./config";
+import { localPlaces, mergePlaces, osmLink, sameSuggestion, type Suggestion } from "../places/local";
+import { coordinates, appName, initial, type Point } from "./config";
 import type { Candidate } from "../comfort/quality";
 import type { Place, Route, Mode, Optimization } from "./navigation";
 import type { Favorite } from "../saved/Drawer";
 import type { createMap } from "./engine";
 
-function accuracy(place: Place) {
+function accuracy(place: Suggestion) {
+  if (place.osm) {
+    if (place.broader) return "Broader area only · OpenStreetMap";
+    return "Approximate " + (place.kind === "area" ? "locality" : place.kind) + " · OpenStreetMap";
+  }
   switch (place.precision) {
     case "address":
       return "Exact address";
@@ -142,8 +147,9 @@ export default function Navigation({
   const [drive, remember] = useState<Route | undefined>(undefined);
   const [field, focus] = useState<Field>("to");
   const [text, type] = useState("");
-  const [review, inspect] = useState<Place | null>(null);
-  const [results, list] = useState<Place[]>([]);
+  const [review, inspect] = useState<Suggestion | null>(null);
+  const [results, list] = useState<Suggestion[]>([]);
+  const keyboardChoice = useRef<Suggestion | null>(null);
   const [active, highlight] = useState(-1);
   const [feedback, say] = useState("");
   const [base, setRoute] = useState<Route | null>(null);
@@ -173,6 +179,7 @@ export default function Navigation({
     }
     clearTimeout(timer.current);
     pending.current?.abort();
+    keyboardChoice.current = null;
     list([]);
     highlight(-1);
     say("");
@@ -356,29 +363,56 @@ export default function Navigation({
     const controller = new AbortController();
     pending.current = controller;
     say("Searching…");
-    try {
-      const data = await request<{ results: Place[] }>(
-        { action: submit ? "search" : "autocomplete", text: query },
-        controller.signal,
-      );
+    // Sample the viewport once. Neither branch sends the viewport or requests GPS.
+    const center: Point = engine.current?.map.getCenter().wrap().toArray() ?? initial;
+    let local: Awaited<ReturnType<typeof localPlaces>> = [];
+    let remote: Place[] = [];
+    let localError = "", remoteError = "";
+    let waiting = 2;
+    function publish() {
       if (controller.signal.aborted) return;
+      waiting--;
+      const matches = mergePlaces(query, center, local, remote);
+      // A late response must not change what Enter selects.
+      const chosen = keyboardChoice.current;
+      if (chosen) {
+        const index = matches.findIndex(p => sameSuggestion(p, chosen));
+        if (index >= 0) {
+          matches[index] = chosen;
+          highlight(index);
+        }
+        else {
+          matches.splice(5);
+          matches.push(chosen);
+          highlight(matches.length - 1);
+        }
+      }
+      list(matches);
+      if (waiting) say("Searching…");
+      else if (remoteError || localError) say([remoteError, localError].filter(Boolean).join(" "));
+      else if (!matches.length) say(
+        "No matching place found. Try a more specific name, street or city. " +
+          (submit ? "Tap the map to drop a pin." : "Press Enter to search or tap the map to drop a pin."),
+      );
+      else if (matches.every(p => p.broader)) say("No exact match. Choose the broader area and drop your own pin.");
+      else say(matches.every(p => p.approximate || p.precision === "area" || p.precision === "nearby")
+        ? "Only approximate matches found. Review the map pin before using it." : "");
+    }
+    const regional = localPlaces(query, center, !submit, controller.signal)
+      .then(results => { local = results; })
+      .catch(() => { localError = "Local index unavailable."; })
+      .finally(publish);
+    const worldwide = request<{ results: Place[] }>(
+      { action: submit ? "search" : "autocomplete", text: query }, controller.signal,
+    ).then(data => {
       if (!Array.isArray(data.results) || data.results.length > 6 || data.results.some(place =>
         typeof place?.name !== "string" || typeof place.address !== "string" ||
         !Array.isArray(place.point) || place.point.length !== 2 || !place.point.every(Number.isFinite) ||
         Math.abs(place.point[0]) > 180 || Math.abs(place.point[1]) > 85.051129
       )) throw new Error("Service unavailable. Try again later.");
-      list(data.results);
-      say(
-        data.results.length
-          ? data.results.every((place) => place.approximate || place.precision === "area" || place.precision === "nearby")
-            ? "Only approximate matches found. Review the map pin before using it."
-            : ""
-          : "No matching place found. Try a more specific name, street or city. " +
-              (submit ? "Tap the map to drop a pin." : "Press Enter to search or tap the map to drop a pin."),
-      );
-    } catch (error) {
-      if (!controller.signal.aborted) say((error as Error).message);
-    }
+      remote = data.results;
+    }).catch((error: Error) => { remoteError = error.message; }).finally(publish);
+    await Promise.all([regional, worldwide]);
   }
   function edit(id: Field, value: string, composing = false) {
     cancel();
@@ -465,6 +499,7 @@ export default function Navigation({
                   : active <= 0
                     ? results.length - 1
                     : active - 1;
+              keyboardChoice.current = results[index];
               highlight(index);
               document.getElementById("place-" + index)?.scrollIntoView({ block: "nearest" });
             }
@@ -501,7 +536,7 @@ export default function Navigation({
   return (
     <>
       <span className="sr-only" id="search-disclosure">
-        Geoapify receives submitted place searches and stop coordinates for road directions.
+        Local results use the map center on this device. Geoapify receives submitted place searches and stop coordinates for road directions.
         {suggestionsEnabled ? " Automatic suggestions are enabled and send partial text." : " Automatic suggestions are off. Press Enter to search."}
       </span>
       <header className="surface bar flex items-center">
@@ -693,6 +728,10 @@ export default function Navigation({
                     {accuracy(review) && <b>{accuracy(review)} · </b>}
                     {review.address}
                   </small>
+                  {review.osm && <a className="privacy-inline" href={osmLink(review.osm)}
+                    target="_blank" rel="noopener noreferrer">
+                    View source or suggest a correction on OpenStreetMap ↗
+                  </a>}
                   <small>
                     {needsPin
                       ? "Tap the map or select the map center to place your pin."

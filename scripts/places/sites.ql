@@ -1,0 +1,10 @@
+[out:json][timeout:90][bbox:18.40,73.69,18.76,74.02];
+(nwr["amenity"~"^(college|university|library|school|hospital|townhall|theatre|bus_station|courthouse|arts_centre|marketplace)$"]["name"];
+nwr["tourism"~"^(museum|attraction|gallery|zoo)$"]["name"];
+nwr["historic"~"^(fort|castle|monument|memorial)$"]["name"];
+nwr["railway"="station"]["name"];
+nwr["leisure"="park"]["name"];
+nwr["landuse"="residential"]["name"];
+nwr["building"~"^(apartments|residential)$"]["name"~"society|socity|co-?op|chs|सोसायटी|सहकारी",i];
+nwr["name"~"housing society|सोसायटी| CHS$",i];);
+out center;

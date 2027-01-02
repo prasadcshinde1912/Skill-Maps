@@ -27,6 +27,12 @@ export default function Privacy() {
                 You can drop a pin instead.
               </p>
               <p>
+                In supported regions, the browser also searches a public OpenStreetMap index from SkillMap.
+                The download identifies the region. Your query and map center stay out of that download request.
+                The browser uses the center to rank suggestions without asking for GPS. Opening a correction link
+                visits OpenStreetMap for the selected public feature. Notes there are public, so omit personal details.
+              </p>
+              <p>
                 SkillMap reads complete coordinates and DIGIPINs locally. Incomplete text may trigger
                 suggestions only if enabled. Choosing two stops for road directions sends their coordinates and travel mode
                 through SkillMap to Geoapify. Changing modes or comparing routes can send them again.

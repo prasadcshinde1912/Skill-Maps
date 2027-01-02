@@ -59,7 +59,7 @@ for (const width of [1280, 375])
     await input.fill("old");
     await expect.poll(() => requests.length).toBe(1);
     await input.fill("East");
-    await expect(page.getByRole("option")).toContainText("East Station");
+    await expect(page.getByRole("option").first()).toContainText("East Station");
     await page.waitForTimeout(550);
     await input.press("ArrowDown");
     await input.press("Enter");
@@ -342,7 +342,7 @@ for (const width of [1280, 375]) {
     const input = page.getByRole("combobox");
     const options = page.getByRole("option");
     await input.pressSequentially("Wadia Col", { delay: 35 });
-    await expect(options).toContainText("Wadia Col");
+    await expect(options.first()).toContainText("Wadia Col");
     await page.getByRole("button", { name: "Directions", exact: true }).click();
     const from = page.getByLabel("Starting point", { exact: true });
     const to = page.getByLabel("Destination", { exact: true });
@@ -378,3 +378,91 @@ for (const width of [1280, 375]) {
     await expect(page.locator("canvas")).toHaveCount(1);
   });
 }
+
+for (const width of [1280, 375]) {
+  test("real local index merges with worldwide suggestions, survives provider failure " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    const calls = [], downloads = [];
+    await page.addInitScript(() => {
+      window.gpsCalls = 0;
+      const unexpected = () => { window.gpsCalls++; };
+      Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: unexpected, watchPosition: unexpected } });
+    });
+    page.on("request", req => {
+      if (new URL(req.url()).pathname.startsWith("/places/")) downloads.push(req.url());
+    });
+    await page.route("https://tiles.openfreemap.org/**", r => r.fulfill({
+      json: { version: 8, sources: {}, layers: [{ id: "blank", type: "background" }] },
+    }));
+    let deliver;
+    const wait = new Promise(resolve => { deliver = resolve; });
+    await page.route("**/api/navigation", async route => {
+      const body = route.request().postDataJSON();
+      calls.push(body);
+      if (body.text === "Pune Rai") {
+        await wait;
+        return route.fulfill({ json: { results: [
+          { name: "Pune Railway fixture", address: "Provider fixture", point: [73.8,18.5] },
+        ] } });
+      }
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto(base);
+    await page.locator("canvas").waitFor();
+    const input = page.getByRole("combobox");
+    await input.fill("Landge Wasti, Bhosari Pune");
+    const area = page.getByRole("option", { name: /Bhosari.*Broader area only/ });
+    await expect(area).toBeVisible();
+    await expect(page.getByText(/temporarily unavailable/)).toBeVisible();
+    await area.click();
+    await expect(page.getByRole("button", { name: "Use this pin" })).toHaveCount(0);
+    const source = page.getByRole("link", { name: /suggest a correction/ });
+    await expect(source).toHaveAttribute("href", "https://www.openstreetmap.org/node/1226551292");
+    await expect(source).toHaveAttribute("rel", "noopener noreferrer");
+    await page.getByRole("button", { name: "Cancel pin review" }).click();
+    await page.getByRole("button", { name: "Directions", exact: true }).click();
+    const from = page.getByLabel("Starting point", { exact: true });
+    const to = page.getByLabel("Destination", { exact: true });
+    await from.fill("Pune Rai");
+    await expect(page.getByRole("option").first()).toContainText("Pune Railway Station");
+    await from.press("ArrowDown");
+    deliver();
+    await expect(page.getByRole("option", { name: /Provider fixture/ })).toBeVisible();
+    await expect(page.getByRole("option", { selected: true })).toContainText("Pune Railway Station");
+    await from.press("Enter");
+    await page.getByRole("button", { name: "Use this pin" }).click();
+    await expect(from).toHaveValue("Pune Railway Station");
+    await to.fill("कस्पटे वस्ती");
+    await to.press("Enter");
+    await expect(page.getByRole("option").first()).toContainText("Kaspate Vasti");
+    await expect.poll(() => calls.length).toBe(3);
+    expect(calls).toEqual([
+      { action: "autocomplete", text: "Landge Wasti, Bhosari Pune" },
+      { action: "autocomplete", text: "Pune Rai" },
+      { action: "search", text: "कस्पटे वस्ती" },
+    ]);
+    expect(downloads).toHaveLength(1);
+    expect(new URL(downloads[0]).search).toBe("");
+    expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
+    await expect(page.locator("canvas")).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("an unreviewed region update fails integrity while worldwide search stays available", async ({ page }) => {
+  await page.route("https://tiles.openfreemap.org/**", r => r.fulfill({
+    json: { version: 8, sources: {}, layers: [{ id: "blank", type: "background" }] },
+  }));
+  await page.route("**/places/*.json", async r => {
+    const original = await r.fetch();
+    await r.fulfill({ response: original, body: (await original.text()).replace("Bhosari", "Unreviewed") });
+  });
+  await page.route("**/api/navigation", r => r.fulfill({ json: { results: [
+    { name: "Worldwide fixture", address: "Synthetic", point: [0, 0] },
+  ] } }));
+  await page.goto(base);
+  await page.locator("canvas").waitFor();
+  await page.getByRole("combobox").fill("Bhosari");
+  await expect(page.getByText("Local index unavailable.")).toBeVisible();
+  await expect(page.getByRole("option")).toContainText("Worldwide fixture");
+});

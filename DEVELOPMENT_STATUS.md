@@ -1,5 +1,26 @@
 # SkillMap checkpoint — 2027-01-02
 
+## Regional address coverage · local review from 2c2c659
+
+Search and both Directions fields now combine worldwide Geoapify results with an [on-device regional index](docs/local-places.md). The January 2 OSM snapshot covers 246 areas, 2,414 street records, 492 housing society records and 2,033 landmark records. Of the 5,185 records, 1,402 have a Devanagari name or alias. Street records include different segments of the same road. The file is 597,265 bytes (172,706 bytes with gzip). The browser retains one validated region, uses the viewport to rank nearby suggestions and sends no center with text searches. No GPS request, polling or extra provider retry was added. Automatic suggestions still honor the existing opt-out.
+
+The production preview used a temporary relay to the public Render navigation endpoint for 14 real autocomplete checks through the shared quota. The local results came from the published-format OSM file. These were browser checks on loopback, with no hosted code change.
+
+| Public input | Render results | Preview findings |
+|---|---:|---|
+| Landge Wasti, Bhosari Pune and लांडगे वस्ती भोसरी पुणे | 0 each | One broader area each, Bhosari. A manual pin is required. |
+| Kaspate Wasti Pune | 0 | Kaspate Vasti |
+| फर्ग्युसन महाविद्यालय | 0 | Fergusson College in Starting point |
+| Patrakar CHS Pune | 1 | One matching society after merging |
+| FC Road Pune | 1 | Two suggestions including a tagged OSM road alias |
+| Pune Rai, Spine Road | 6 each | Six each, station and street names first respectively |
+| Aga Khan Palace Pune | 1 | One result |
+| 350 5th Avenue New York, Springfield, 221B Baker Street London, Eiffel Tower Paris, Sydney Opera House | 4, 6, 1, 2, 4 | Counts preserved without Pune entries |
+
+Landge Wasti has no verified standalone feature in this extract. A broader result is never its building or precise location. Community corrections go through public OpenStreetMap review, a refreshed source comparison and a newly pinned release. No correction was posted. Coverage is incomplete and the data was checked against the source, without field verification. See [licensing and refresh steps](docs/local-places.md).
+
+44 targeted unit tests and 14 distinct one-worker Chromium tests passed across the verification runs, including keyboard stability, withdrawal, provider outages, tampered index rejection, routing and mobile layout. The source comparison, typecheck, focused lint and isolated production build passed. No hosted changes, paid services or new dependencies.
+
 ## Autocomplete investigation · local changes from d56d4f6
 
 Render was serving `d56d4f6`. The earlier `a172e03` biased results toward Pune and India. Both versions used a 450 ms debounce and rejected some literal prefixes with additional words in the name. The local change keeps worldwide search, requests up to 12 candidates in one [Geoapify autocomplete call](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/) and shows at most six. There are no typing retries, extra location signals or new quota stores. It prefers independently corroborated city names and verified buildings, keeps incomplete building matches approximate and handles multiline paste and input-method composition in all three fields.
