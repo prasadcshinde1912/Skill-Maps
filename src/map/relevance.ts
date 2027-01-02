@@ -126,13 +126,19 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
       item.postcode,
     ].join(" "),
   );
-  // PCMC is in Pune district, but providers often return its municipality
-  // instead of the district. Use this verified context for ranking only;
-  // never change the provider's label, coordinates or precision.
-  // Source: https://www.pcmcindia.gov.in/pdf/Combined_Volume_I.pdf#page=19
-  if (item.country_code?.toLowerCase() === "in" &&
-      ["mh", "maharashtra"].includes((item.state_code || item.state || "").toLowerCase()) &&
-      tokens(item.city || "").join(" ") === "pimpri chinchwad") locality.push("pune");
+  // Administrative relationships are supplemental context only, not pins.
+  // Keep rules geographically scoped and cite public municipal evidence.
+  const country = item.country_code?.toLowerCase();
+  const city = tokens(item.city || "").join(" ");
+  const state = (item.state_code || item.state || "").toLowerCase();
+  // https://www.pcmcindia.gov.in/pdf/Combined_Volume_I.pdf#page=19
+  if (country === "in" && ["mh", "maharashtra"].includes(state) && city === "pimpri chinchwad") locality.push("pune");
+  // https://www.city.minato.tokyo.jp/easyjp/en/about/introduce.html
+  // Multiple Japanese municipalities use Minato; require Tokyo-area coordinates.
+  if (country === "jp" && city === "minato" && item.lat >= 35.5 && item.lat <= 35.9 && item.lon >= 139.4 && item.lon <= 140) locality.push("tokyo");
+  if (country === "us") locality.push("usa");
+  if (country === "gb") locality.push("uk");
+  if (country === "ae") locality.push("uae");
   const secondary = tokens(item.address_line2 || address);
   const street = tokens([item.housenumber, item.street].join(" "));
   const numeric = query.some((t) => /\p{N}/u.test(t));
@@ -206,6 +212,7 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
         score += 2;
       } else if (
         secondary.includes(word) &&
+        !primary.includes(word) &&
         !street.includes(word) &&
         !descriptors.has(word) &&
         !/\p{N}/u.test(word)
@@ -240,7 +247,6 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
     if (!addressQuery && remaining.length && fuzzy && hits === 1) continue;
     if (!addressQuery && remaining.some((t) => descriptors.has(t)) && hits >= 2) continue;
     score += (!remaining.length ? 12 : 0) - remaining.length * 4 + precision + (rank?.confidence ?? 0) * 5;
-    if (item.city?.toLowerCase() === "pune" && item.country_code === "in") score += 1;
     // Prefer the requested name over a longer venue name containing the locality.
     if (core.length && core.join(" ") === target.join(" ")) score += 3;
     if (score > best) {
@@ -296,6 +302,7 @@ function addressMatch(
 ) {
   const area = areas.has(item.result_type ?? "");
   if (fallback && (plan.shortSuffix || plan.localityFallback) && !area) return;
+  if (fallback && plan.hierarchicalFallback && !["locality","village","city","district","suburb","neighbourhood","county"].includes(item.result_type ?? "")) return;
   if (plan.pin) {
     const postcode = normalizeAddress(item.postcode || "");
     if (postcode !== plan.pin) return;

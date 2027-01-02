@@ -164,7 +164,8 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
     url.search = new URLSearchParams({
       limit: "6",
       format: "json",
-      bias: "proximity:73.8567,18.5204|countrycode:in",
+      // Neither the hosting server country nor the founder’s city should bias worldwide search.
+      bias: "countrycode:none",
     }).toString();
   }
   if ("text" in query && digipinInput(query.text)) return reply({}, 400);

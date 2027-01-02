@@ -54,7 +54,7 @@ test("validated gateway refuses invalid input before admission", async () => {
   assert.equal((await run(search, null, { key: "" })).status, 503);
   assert.equal((await run(search, null, { reserve: () => null })).status, 429);
 });
-test("autocomplete and forward search bias India without filtering or forwarding raw fields", async () => {
+test("autocomplete and forward search are country-neutral without filtering or forwarding raw fields", async () => {
   for (const action of ["autocomplete", "search"]) {
     let url;
     const response = await run({ ...search, action }, (u) => {
@@ -64,7 +64,7 @@ test("autocomplete and forward search bias India without filtering or forwarding
       });
     });
     assert.equal(url.pathname, "/v1/geocode/" + action);
-    assert.equal(url.searchParams.get("bias"), "proximity:73.8567,18.5204|countrycode:in");
+    assert.equal(url.searchParams.get("bias"), "countrycode:none");
     assert.equal(url.searchParams.has("filter"), false);
     assert.match(response.headers.get("cache-control"), /no-store/);
     assert.deepEqual(await response.json(), { results: [{ name: "Pune", point: from, address: "" }] });
@@ -623,6 +623,33 @@ test("missing named wasti offers only a verified parent area on submitted search
     assert.deepEqual(calls,action==="search"?[query,"Bhosari Pune"]:[query]);
     assert.deepEqual(results.map(p=>[p.name,p.precision,p.approximate]),action==="search"?[["Bhosari","area",true]]:[]);
   }
+});
+test("worldwide parent fallback keeps all geographic qualifiers and rejects an unrelated city or building",async()=>{
+  for(const [query,parent,city,region,country,country_code] of [
+    ["Missing Quarter, Brooklyn, New York, USA","Brooklyn","New York","New York","United States of America","us"],
+    ["Missing Quartier, Lyon, France","Lyon","Lyon","Auvergne-Rhône-Alpes","France","fr"],
+    ["Missing Barrio, Córdoba, Argentina","Córdoba","Córdoba","Córdoba","Argentina","ar"],
+    ["Missing Estate, Sydney, Australia","Sydney","Sydney","New South Wales","Australia","au"],
+    ["未登録地区, 渋谷, 日本","渋谷","渋谷","東京","日本","jp"],
+  ]){
+    const tail=query.split(", ").slice(1).join(", ");
+    assert.deepEqual(addressPlan(query).broader,[tail]);
+    const mapped={name:parent,formatted:[parent,city,region,country].join(", "),city,state:region,country,country_code,result_type:"city",lat:18.52,lon:73.85,rank:{confidence:1,match_type:"full_match"}};
+    for(const action of ["search","autocomplete"]){
+      const calls=[];const res=await run({text:query,action},url=>{
+        assert.equal(url.searchParams.get("bias"),"countrycode:none");
+        const text=url.searchParams.get("text");calls.push(text);
+        return Response.json({results:text===query?[]:[mapped,{...mapped,result_type:"building"},{...mapped,country:"Other",country_code:"zz"}]});
+      });
+      assert.deepEqual(calls,action==="search"?[query,tail]:[query]);
+      assert.deepEqual((await res.json()).results.map(p=>[p.name,p.precision,p.approximate]),action==="search"?[[parent,"area",true]]:[]);
+    }
+  }
+});
+test("Tokyo administrative context validates a real name without accepting another Minato",async()=>{
+  const tower={name:"Tokyo Tower",formatted:"Tokyo Tower Street, Minato, Japan",city:"Minato",country:"Japan",country_code:"jp",result_type:"amenity",lat:35.6584491,lon:139.745536,rank:{confidence:1,match_type:"full_match"}};
+  assert.equal((await lookup("Tokyo Tower Tokyo",[tower]))[0]?.name,"Tokyo Tower");
+  assert.deepEqual(await lookup("Tokyo Tower Tokyo",[{...tower,lat:34.6,lon:135.4}]),[]);
 });
 test("identically written but distant place matches are not silently discarded", async () => {
   const first = place("Atlas Books", "Example City", { lat: 18.52, lon: 73.85 });
