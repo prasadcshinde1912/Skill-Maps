@@ -321,3 +321,60 @@ test("nearby discards a late location fix after cancellation", async ({ page }) 
   await page.waitForTimeout(250);
   expect(sent).toBe(0);
 });
+
+for (const width of [1280, 375]) {
+  test("debounced typing, multiline paste and changing route fields " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    const requests = [];
+    await page.route("https://tiles.openfreemap.org/**", r => r.fulfill({
+      json: { version: 8, sources: {}, layers: [{ id: "background", type: "background" }] },
+    }));
+    await page.route("**/api/navigation", async r => {
+      const body = r.request().postDataJSON();
+      requests.push(body);
+      if (body.text === "Pune Rai") await page.waitForTimeout(1100);
+      await r.fulfill({ json: { results: [
+        { name: body.text, address: "Synthetic fixture", point: [0, 0] },
+      ] } }).catch(() => {});
+    });
+    await page.goto(base);
+    await page.locator("canvas").waitFor();
+    const input = page.getByRole("combobox");
+    const options = page.getByRole("option");
+    await input.pressSequentially("Wadia Col", { delay: 35 });
+    await expect(options).toContainText("Wadia Col");
+    await page.getByRole("button", { name: "Directions", exact: true }).click();
+    const from = page.getByLabel("Starting point", { exact: true });
+    const to = page.getByLabel("Destination", { exact: true });
+    await from.fill("Pune Rai");
+    await expect.poll(() => requests.length).toBe(2);
+    await to.focus();
+    await to.evaluate(el => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "350 Fifth Avenue,\r\nNew York");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await expect(to).toHaveValue("350 Fifth Avenue, New York");
+    await expect(options).toContainText("350 Fifth Avenue, New York");
+    await page.waitForTimeout(700);
+    await expect(options).toContainText("350 Fifth Avenue, New York");
+    await from.focus();
+    await from.dispatchEvent("compositionstart");
+    await from.evaluate(el => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      set.call(el, "とうきょう");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    });
+    await page.waitForTimeout(550);
+    expect(requests.length).toBe(3);
+    await from.dispatchEvent("compositionend");
+    await expect(options).toContainText("とうきょう");
+    expect(requests).toEqual(["Wadia Col", "Pune Rai", "350 Fifth Avenue, New York", "とうきょう"]
+      .map(text => ({ action: "autocomplete", text })));
+    await from.press("ArrowDown");
+    await from.press("Enter");
+    await expect(from).toHaveValue("とうきょう");
+    await expect(options).toHaveCount(0);
+    await expect(page.locator("canvas")).toHaveCount(1);
+  });
+}

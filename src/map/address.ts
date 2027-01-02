@@ -30,6 +30,18 @@ const variants = new Map(
 const numbered =
   /\b(survey|plot|house|flat|gat|khasra|khata|door|unit|site|cts|shop)\s+(?:no\s+)?([a-z]?\d+[a-z]?(?:[\/-][a-z0-9]+)*|[a-z]-\d+[a-z]?)\b/gi;
 const postal = /\b[1-9]\d{5}\b/;
+const ordinals = new Map([
+  ["first", "1st"], ["second", "2nd"], ["third", "3rd"], ["fourth", "4th"],
+  ["fifth", "5th"], ["sixth", "6th"], ["seventh", "7th"], ["eighth", "8th"],
+  ["ninth", "9th"], ["tenth", "10th"],
+]);
+
+// Equivalent spellings on numbered streets only. Keep place names and the
+// provider's display address intact (e.g. "Fifth Avenue Theatre").
+export function numberedStreet(text: string) {
+  return text.replace(/^(\d+[a-z]?\s+)([a-z]+)(?=\s+(?:avenue|ave|street|st)\b)/i,
+    (_, house, word) => house + (ordinals.get(word.toLowerCase()) ?? word));
+}
 const context =
   /\b(society|apartment[s]?|village|taluka|district|near|opposite|behind|landmark|sector|colony|india)\b/i;
 

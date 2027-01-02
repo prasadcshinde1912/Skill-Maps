@@ -1,4 +1,4 @@
-import { addressPlan, normalizeAddress, type AddressPlan } from "./address.ts";
+import { addressPlan, normalizeAddress, numberedStreet, type AddressPlan } from "./address.ts";
 import { z } from "zod";
 import type { Place } from "./navigation";
 
@@ -34,15 +34,21 @@ const candidate = z.object({
     .nullish(),
 });
 type Candidate = z.infer<typeof candidate>;
-const envelope = z.object({ results: z.array(z.unknown()).max(6) });
-export function candidates(data: unknown) {
-  return envelope.parse(data).results.flatMap((value) => {
+// Allow room for duplicates and unrelated homonyms in one provider request.
+const displayLimit = 6;
+export const candidateLimit = (auto: boolean) => auto ? 2 * displayLimit : displayLimit;
+const envelope = (auto: boolean) => z.object({ results: z.array(z.unknown()).max(candidateLimit(auto)) });
+const suggestions = envelope(true);
+const submitted = envelope(false);
+export function candidates(data: unknown, auto = false) {
+  return (auto ? suggestions : submitted).parse(data).results.flatMap((value) => {
     const parsed = candidate.safeParse(value);
     return parsed.success ? [parsed.data] : [];
   });
 }
 
 const connectors = new Set(["of", "the", "and", "for"]);
+const countryAliases = new Map([["us", "usa"], ["gb", "uk"], ["ae", "uae"]]);
 const streetTypes = new Set(["road", "street", "lane", "avenue", "boulevard", "drive", "highway", "way"]);
 const descriptors = new Set([
   ...streetTypes,
@@ -73,7 +79,7 @@ const abbreviations = new Map([
   ["ln", "lane"],
 ]);
 function tokens(value: string) {
-  const normalized = normalizeAddress(value)
+  const normalized = numberedStreet(normalizeAddress(value))
     .toLowerCase()
     .normalize("NFKD")
     .replace(/(\p{Script=Latin})\p{M}+/gu, "$1");
@@ -104,7 +110,7 @@ export function shorterQuery(text: string) {
   return core.join(" ");
 }
 
-function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
+function evaluate(item: Candidate, query: string[], autocomplete: boolean, prefix?: string) {
   const name = item.name || item.address_line1 || item.formatted.split(",")[0] || item.formatted;
   const address = item.formatted.startsWith(name + ", ")
     ? item.formatted.slice(name.length + 2)
@@ -136,14 +142,27 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
   // https://www.city.minato.tokyo.jp/easyjp/en/about/introduce.html
   // Multiple Japanese municipalities use Minato; require Tokyo-area coordinates.
   if (country === "jp" && city === "minato" && item.lat >= 35.5 && item.lat <= 35.9 && item.lon >= 139.4 && item.lon <= 140) locality.push("tokyo");
-  if (country === "us") locality.push("usa");
-  if (country === "gb") locality.push("uk");
-  if (country === "ae") locality.push("uae");
+  const alias = countryAliases.get(country ?? "");
+  if (alias) locality.push(alias);
   const secondary = tokens(item.address_line2 || address);
   const street = tokens([item.housenumber, item.street].join(" "));
   const numeric = query.some((t) => /\p{N}/u.test(t));
   const addressQuery = numeric || query.some((t) => streetTypes.has(t));
   const primary = important(tokens(name));
+  // A literal, ordered start to a name can legitimately have words still to
+  // come. Do not extend fuzzy, generic-only, reordered or numeric matches.
+  const startsName = autocomplete && !numeric && query.length >= 2 &&
+    query.slice(0, -1).some(t => !descriptors.has(t) && t.length >= 2) &&
+    query.every((word, i) => primary[i] === word ||
+      (i === query.length - 1 && primary[i]?.startsWith(prefix ?? word)));
+  // A city can be part of a landmark's name. Prefer independent evidence
+  // for that city over a namesake elsewhere in the world.
+  const localName = startsName && [item.city, item.suburb, item.village, item.district].some(part => {
+    if (!part) return false;
+    const words = important(tokens(part));
+    return words.length > 0 && words.length < query.length &&
+      words.every((word, i) => query[i] === word);
+  });
   const core = query.filter((t) => !locality.includes(t));
   // A POI on the right road is not itself the requested landmark.
   const targets = [primary];
@@ -187,7 +206,7 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
         continue;
       }
       if (found < 0 && autocomplete && index === query.length - 1 && !/\p{N}/u.test(word)) {
-        found = remaining.findIndex((t) => t.startsWith(word));
+        found = remaining.findIndex((t) => t.startsWith(prefix ?? word));
         quality = 0.9;
       }
       if (found < 0 && !local) {
@@ -206,10 +225,10 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
       } else if (
         autocomplete &&
         index === query.length - 1 &&
-        word.length >= 2 &&
-        locality.some((t) => t.startsWith(word))
+        (word.length >= 2 || (!remaining.length && hits >= 2)) &&
+        locality.some((t) => t.startsWith(prefix ?? word))
       ) {
-        score += 2;
+        score += !remaining.length && hits >= 2 ? 8 : 2;
       } else if (
         secondary.includes(word) &&
         !primary.includes(word) &&
@@ -227,7 +246,7 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
     if (miss || !hits) continue;
     // Incidental address text cannot complete a different place name.
     if (contextOnly && remaining.length && !addressQuery) continue;
-    if (!distinctive && remaining.length && !query.every((t) => locality.includes(t))) continue;
+    if (!startsName && !distinctive && remaining.length && !query.every((t) => locality.includes(t))) continue;
     if (!distinctive && contextOnly && !addressQuery) continue;
     if (
       numeric &&
@@ -239,13 +258,14 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
       continue;
     if (
       !addressQuery &&
+      !startsName &&
       remaining.length > 1 &&
       hits < remaining.length &&
       (!autocomplete || query.length > 1)
     )
       continue;
     if (!addressQuery && remaining.length && fuzzy && hits === 1) continue;
-    if (!addressQuery && remaining.some((t) => descriptors.has(t)) && hits >= 2) continue;
+    if (!startsName && !addressQuery && remaining.some((t) => descriptors.has(t)) && hits >= 2) continue;
     score += (!remaining.length ? 12 : 0) - remaining.length * 4 + precision + (rank?.confidence ?? 0) * 5;
     // Prefer the requested name over a longer venue name containing the locality.
     if (core.length && core.join(" ") === target.join(" ")) score += 3;
@@ -262,6 +282,7 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
     score: best,
     approximate,
     expanded,
+    localName: localName && primary.length <= query.length + 1,
     id: item.place_id,
     key: primary.join(""),
     formatted: tokens(item.formatted).join(" "),
@@ -299,6 +320,7 @@ function addressMatch(
   query: string[],
   autocomplete: boolean,
   fallback: boolean,
+  prefix?: string,
 ) {
   const area = areas.has(item.result_type ?? "");
   if (fallback && (plan.shortSuffix || plan.localityFallback) && !area) return;
@@ -341,36 +363,41 @@ function addressMatch(
       (item.rank.confidence_building_level ?? item.rank.confidence ?? 0) < 0.9
     )
       return;
-    const evidence = tokens(
-      [
-        line,
-        item.street,
-        item.housenumber,
-        item.suburb,
-        item.neighbourhood,
-        item.village,
-        item.city,
-        item.district,
-        item.county,
-        item.state,
-        item.state_code,
-        item.country,
-        item.postcode,
-      ].join(" "),
-    );
-    if (!query.every((t) => t === "house" || evidence.includes(t))) return;
+    const evidence = [
+      item.name,
+      item.address_line1,
+      [item.housenumber, item.street].join(" ").trim(),
+      item.suburb,
+      item.neighbourhood,
+      item.village,
+      item.city,
+      item.district,
+      item.county,
+      item.state,
+      item.state_code,
+      item.country,
+      item.country_code,
+      countryAliases.get(item.country_code?.toLowerCase() ?? ""),
+      item.postcode,
+    ].flatMap(value => value ? tokens(value) : []);
+    const last = query.at(-1)!;
+    const partial = autocomplete && /^\p{L}[\p{L}\p{M}]+$/u.test(last) &&
+      !evidence.includes(last) && evidence.some(t => t.startsWith(last));
+    if (!query.every((t, i) => t === "house" || evidence.includes(t) || (partial && i === query.length - 1)))
+      return;
     const match = evaluate(
       item,
       important(tokens(item.name || item.address_line1 || item.formatted.split(",")[0])),
       false,
     );
     if (match) {
-      match.place.precision = "address";
+      if (partial) match.approximate = true;
+      else match.place.precision = "address";
       return match;
     }
     return;
   }
-  const match = evaluate(item, query, autocomplete);
+  const match = evaluate(item, query, autocomplete, prefix);
   if (!match || (fallback && plan.detailed && match.expanded)) return;
   if (plan.detailed && !area && item.result_type) {
     const locality = tokens([item.city, item.suburb, item.postcode, item.state, item.country].join(" "));
@@ -395,16 +422,28 @@ export function rankPlaces(
 ) {
   const query = important(tokens(text)).filter((t) => !plan.detailed || !relations.has(t));
   if (!query.length) return [];
+  // An unfinished "St" may mean "Station", even though a complete St.
+  // is also a common abbreviation for Street.
+  const last = autocomplete ? text.toLowerCase().match(/[a-z]+$/)?.[0] : undefined;
+  const prefix = last && abbreviations.get(last) === query.at(-1) ? last : undefined;
   const matches = items
-    .map((item) => addressMatch(item, plan, query, autocomplete, fallback))
+    .map((item) => addressMatch(item, plan, query, autocomplete, fallback, prefix))
     .filter((m): m is Match => !!m)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => {
+      if (autocomplete && plan.numbers.length) {
+        const exact = Number(b.place.precision === "address") - Number(a.place.precision === "address");
+        if (exact) return exact;
+      }
+      return Number(b.localName) - Number(a.localName) || b.score - a.score;
+    });
   // When a complete name exists, discard businesses that merely contain it.
   const complete = matches.some((m) => !m.expanded);
+  const completeLocal = matches.some((m) => !m.expanded && m.localName);
   const unique: Match[] = [];
   for (const match of matches) {
-    if (complete && match.expanded) continue;
+    if (complete && match.expanded && (!match.localName || completeLocal)) continue;
     if (!unique.some((other) => same(match, other))) unique.push(match);
+    if (unique.length === displayLimit) break;
   }
   return unique.map(({ place, approximate }) =>
     approximate || fallback ? { ...place, approximate: true } : place,

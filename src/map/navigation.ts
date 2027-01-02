@@ -1,8 +1,8 @@
 import { categories, radii } from "./nearbyOptions.ts";
 import { nearbyResults, providerCategories } from "./places.ts";
-import { addressPlan } from "./address.ts";
+import { addressPlan, numberedStreet } from "./address.ts";
 import { digipinInput } from "./digipin.ts";
-import { candidates, rankPlaces, shorterQuery } from "./relevance.ts";
+import { candidates, candidateLimit, rankPlaces, shorterQuery } from "./relevance.ts";
 import { metres, type Step } from "./guidance.ts";
 import { z } from "zod";
 import { readJson } from "../security/body.ts";
@@ -162,7 +162,7 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
     }).toString();
   } else {
     url.search = new URLSearchParams({
-      limit: "6",
+      limit: String(candidateLimit(query.action === "autocomplete")),
       format: "json",
       // Neither the hosting server country nor the founder’s city should bias worldwide search.
       bias: "countrycode:none",
@@ -214,11 +214,11 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
       const shorter = plan.detailed ? undefined : shorterQuery(plan.text);
       const retries = plan.detailed ? plan.broader : shorter ? [shorter] : [];
       for (const text of [plan.text, ...(auto ? [] : retries)]) {
-        url.searchParams.set("text", text);
+        url.searchParams.set("text", auto ? numberedStreet(text) : text);
         const attempt = await lookup();
         if (attempt instanceof Response) return attempt;
         const results = rankPlaces(
-          candidates(attempt.data),
+          candidates(attempt.data, auto),
           plan.detailed ? text : plan.text,
           auto,
           text !== plan.text,

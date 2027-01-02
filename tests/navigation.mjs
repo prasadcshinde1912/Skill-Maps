@@ -817,3 +817,83 @@ test("cancellation during admission and invalid geometry never release a route h
   assert.equal(calls, 1);
   assert.equal(settled, 0);
 });
+
+test("autocomplete accepts literal name prefixes without weakening submitted matches", async () => {
+  for (const [name, city, prefixes] of [
+    ["Pune Railway Station", "Pune", ["Pune R", "Pune Rai", "Pune Railway", "Pune Railway St"]],
+    ["San Francisco International Airport", "San Francisco", ["San Fr", "San Francisco Int"]],
+    ["Berlin Central Station", "Berlin", ["Berlin Cent", "Berlin Central"]],
+    ["Musée du Louvre", "Paris", ["Musee du L"]],
+    ["पुणे रेल्वे स्टेशन", "पुणे", ["पुणे रेल्वे"]],
+  ]) {
+    for (const text of prefixes) {
+      assert.equal((await lookup(text, [place(name, city)]))[0]?.name, name, text);
+    }
+  }
+  assert.deepEqual(await lookup("Pune Rai", [place("Pune Railway Station")], "search"), []);
+  assert.deepEqual(await lookup("Pune Rai", [place("Mumbai Central Station", "Pune")]), []);
+  assert.deepEqual(await lookup("Landge Wasti, Bhosari Pune", [
+    place("Landge Wasti", "Sangli", { result_type: "suburb" }),
+    place("Bhosari", "Pune", { result_type: "suburb" }),
+  ]), []);
+});
+
+test("independent city evidence outranks distant namesakes and partial locality stays relevant", async () => {
+  const real = place("Sydney Opera House", "Sydney");
+  for (const text of ["Sydney Opera", "Sydney Opera H", "Sydney Opera House"]) {
+    const results = await lookup(text, [
+      place("Sydney Opera", "Phnom Penh"),
+      place("Sydney Opera House", "Beijing", { lat: 39 }),
+      real,
+    ]);
+    assert.equal(results[0]?.address, "Sydney", text);
+  }
+  for (const text of ["Eiffel Tower P", "Eiffel Tower Pa", "Eiffel Tower Par"]) {
+    const results = await lookup(text, [
+      place("Eiffel Tower Park", "Memphis"),
+      place("Eiffel Tower", "Paris"),
+      place("Eiffel Tower", "Las Vegas"),
+    ]);
+    assert.equal(results[0]?.address, "Paris", text);
+    assert.ok(!results.some(p => p.address === "Las Vegas"));
+  }
+});
+
+test("pasted numbered streets prioritize the verified building and never guess missing numbers", async () => {
+  const address = place("350 5th Avenue", "New York", {
+    result_type: "building", street: "5th Avenue", housenumber: "350",
+    rank: { confidence_building_level: 1, match_type: "full_match" },
+  });
+  const business = { ...address, name: "Example Shop", result_type: "amenity" };
+  const text = "350 Fifth Avenue, New York";
+  const response = await run({ text, action: "autocomplete" }, url => {
+    assert.equal(url.searchParams.get("text"), "350 5th Avenue, New York");
+    return Response.json({ results: [business, address] });
+  });
+  const { results } = await response.json();
+  assert.equal(results[0]?.precision, "address");
+  assert.equal(results[0].name, address.name);
+  const partial = await lookup("350 Fifth Avenue, New Yo", [address]);
+  assert.equal(partial[0]?.approximate, true);
+  assert.equal(partial[0]?.precision, undefined);
+  for (const invalid of ["351 Fifth Avenue, New York", "350 Fourth Avenue, New York", "350 Fifth Avenue, Delhi"])
+    assert.deepEqual(await lookup(invalid, [business, address]), []);
+});
+
+test("one admission ranks beyond six, validates the envelope and bounds visible suggestions", async () => {
+  const rows = Array.from({length: 12}, (_, i) =>
+    place("Springfield", "City " + i, { lat: i, rank: { confidence: i / 12 } }));
+  let reservations = 0;
+  const body = { action: "autocomplete", text: "Springfield" };
+  const response = await run(body, url => {
+    assert.equal(url.searchParams.get("limit"), "12");
+    assert.equal(url.searchParams.get("bias"), "countrycode:none");
+    return Response.json({ results: rows });
+  }, { reserve: () => { reservations++; return () => {}; } });
+  assert.equal(reservations, 1);
+  const { results } = await response.json();
+  assert.equal(results.length, 6);
+  assert.equal(results[0].address, "City 11");
+  assert.equal((await run(body, () => Response.json({results: [...rows, rows[0]]}))).status, 502);
+  assert.equal((await run(body, null, {reserve: () => null})).status, 429);
+});

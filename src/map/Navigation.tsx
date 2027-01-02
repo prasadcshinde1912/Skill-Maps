@@ -362,6 +362,11 @@ export default function Navigation({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      if (!Array.isArray(data.results) || data.results.length > 6 || data.results.some(place =>
+        typeof place?.name !== "string" || typeof place.address !== "string" ||
+        !Array.isArray(place.point) || place.point.length !== 2 || !place.point.every(Number.isFinite) ||
+        Math.abs(place.point[0]) > 180 || Math.abs(place.point[1]) > 85.051129
+      )) throw new Error("Service unavailable. Try again later.");
       list(data.results);
       say(
         data.results.length
@@ -375,7 +380,7 @@ export default function Navigation({
       if (!controller.signal.aborted) say((error as Error).message);
     }
   }
-  function edit(id: Field, value: string) {
+  function edit(id: Field, value: string, composing = false) {
     cancel();
     focus(id);
     type(value);
@@ -387,7 +392,7 @@ export default function Navigation({
       end(null);
       engine.current?.pin(null);
     }
-    if (value.trim().length >= 3) timer.current = setTimeout(() => search(value), 450);
+    if (!composing && value.trim().length >= 3) timer.current = setTimeout(() => search(value), 450);
   }
   function input(id: Field) {
     const place = id === "from" ? from : to;
@@ -427,7 +432,25 @@ export default function Navigation({
             }
             e.target.select();
           }}
-          onChange={(e) => edit(id, e.target.value)}
+          onCompositionStart={cancel}
+          onCompositionEnd={(e) => edit(id, e.currentTarget.value)}
+          onChange={(e) => edit(id, e.target.value, (e.nativeEvent as InputEvent).isComposing)}
+          onPaste={(e) => {
+            // A single-line input otherwise joins adjacent address lines.
+            const pasted = e.clipboardData.getData("text/plain");
+            const input = e.currentTarget;
+            const value = input.value.slice(0, input.selectionStart ?? 0) +
+              pasted.replace(/[\r\n\t]+/g, " ") +
+              input.value.slice(input.selectionEnd ?? input.value.length);
+            if (value.length <= input.maxLength && !/[\r\n\t]/.test(pasted)) return;
+            e.preventDefault();
+            if (value.length > input.maxLength) {
+              cancel();
+              say("Shorten the address to 160 characters.");
+              return;
+            }
+            edit(id, value);
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Escape") {
