@@ -1,7 +1,7 @@
 "use client";
 
 import { LegalLinks } from "../app/LegalLinks";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Bookmark, Radar, UsersRound, Crosshair, LocateFixed, Maximize, Minus, Minimize, Moon, Plus, Shield, Sun, X } from "lucide-react";
 import { appName, initial, type Point } from "./config";
 import Live,{type Trip} from "./Live";
@@ -13,6 +13,7 @@ import type { Place } from "./navigation";
 import type { Favorite } from "../saved/Drawer";
 import { sessionEvent } from "../auth/sessionEvents";
 import type { createMap } from "./engine";
+import { saveSuggestions, subscribeSuggestions, suggestionsAllowed, suggestionsServerSnapshot } from "./suggestionPreference";
 
 const Experts=dynamic(()=>import("../experts/Panel"),{ssr:false});
 const Nearby=dynamic(()=>import("./Nearby"),{ssr:false});
@@ -32,13 +33,18 @@ export default function Explorer() {
   const pendingView=useRef<{zoom:number;bearing:number}|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const privacy = useRef<HTMLDialogElement>(null);
-  const [suggestionsEnabled,setSuggestionsEnabled] = useState(false);
+
   const [live,setLive]=useState<{trip?:Trip}|null>(null);
   const [proposal,propose]=useState<Trip|null>(null);
   const [notice,setNotice] = useState("");
   const [busy,setBusy] = useState(false);
   const oneShot=useRef(0);
   const nav=useRef<Controls>(null);
+  const subscribePreference=useCallback((update:()=>void)=>subscribeSuggestions(()=>{
+    if(!suggestionsAllowed()) nav.current?.cancelSearch();
+    update();
+  }),[]);
+  const suggestionsEnabled=useSyncExternalStore(subscribePreference,suggestionsAllowed,suggestionsServerSnapshot);
   const account=useRef<()=>void>(null);
   const trigger=useRef<HTMLElement|null>(null);
   const [drawer,setDrawer]=useState<{selection:Place|null;stopLabel:string}|null>(null);
@@ -156,8 +162,7 @@ export default function Explorer() {
   }
 
   function changeSuggestions(enabled:boolean){
-    if(!enabled)nav.current?.cancelSearch();
-    setSuggestionsEnabled(enabled);
+    saveSuggestions(enabled);
   }
   function clearLocation(){
     // Invalidate late one-shot fixes and unmount live/nearby/expert requests.
@@ -184,7 +189,7 @@ export default function Explorer() {
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
     {live&&<Live key={live.trip?"guidance":"location"} engine={engine} trip={live.trip} stop={message=>{setLive(null);setNotice(message??"")}}/>}
-    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} suggestionsEnabled={suggestionsEnabled} openPrivacy={()=>privacy.current?.showModal()} home={()=>{
+    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} suggestionsEnabled={suggestionsEnabled} enableSuggestions={()=>changeSuggestions(true)} openPrivacy={()=>privacy.current?.showModal()} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
     }}/>}
@@ -250,10 +255,10 @@ export default function Explorer() {
       <Shield size={30}/><h2 id="map-privacy-title">Map privacy controls</h2>
       <section>
         <label className="privacy-toggle">
-          <span><strong>Automatic search suggestions</strong><small>Off by default. When on, partial address text is sent to Geoapify while you type.</small></span>
+          <span><strong>Automatic search suggestions</strong><small>Off until you enable it. When on, partial address text is sent to Geoapify while you type.</small></span>
           <input type="checkbox" checked={suggestionsEnabled} onChange={e=>changeSuggestions(e.target.checked)}/>
         </label>
-        <p>Press Enter or Search to submit a place name. Coordinates and complete DIGIPINs are processed locally. This choice resets when you reload.</p>
+        <p>Press Enter or Search to submit a place name. Coordinates and complete DIGIPINs are processed locally. Your choice is remembered in this browser when storage is available. You can turn it off at any time.</p>
       </section>
       <section>
         <h3>Device location</h3>

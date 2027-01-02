@@ -5,6 +5,7 @@ import type { SmartMode } from "../transit/provider";
 import { regionFor } from "../transit/registry";
 import "../transit/transit.css";
 import { digipinInput } from "./digipin";
+import { suggestionsAllowed } from "./suggestionPreference";
 import { useState, useEffect, useRef, useImperativeHandle, type Ref, type RefObject } from "react";
 import {
   ArrowDownUp,
@@ -120,6 +121,7 @@ export default function Navigation({
   save,
   navigate,
   suggestionsEnabled,
+  enableSuggestions,
   openPrivacy,
 }: {
   ref: Ref<Controls>;
@@ -129,6 +131,7 @@ export default function Navigation({
   save: (place: Place) => void;
   navigate: (destination: Place, mode: Mode, optimization?: Optimization) => void;
   suggestionsEnabled: boolean;
+  enableSuggestions: () => void;
   openPrivacy: () => void;
 }) {
   const [showNotice, setShowNotice] = useState(true);
@@ -348,7 +351,7 @@ export default function Navigation({
     }
     // Local coordinate/DIGIPIN handling above remains available. Partial text
     // never leaves this browser until the visitor opts into suggestions.
-    if (!submit && !suggestionsEnabled) {
+    if (!submit && !suggestionsAllowed()) {
       say("Automatic suggestions are off. Press Enter to search.");
       return;
     }
@@ -558,6 +561,7 @@ export default function Navigation({
             OpenFreeMap sees your IP and viewed area. {suggestionsEnabled
               ? "Automatic suggestions send partial searches to Geoapify as you type."
               : "Automatic suggestions are off. Press Enter to search with Geoapify."}
+            {!suggestionsEnabled && <div>Enable suggestions to send partial searches to Geoapify as you type. <button className="privacy-inline" type="button" onClick={enableSuggestions}>Enable suggestions</button></div>}
             <button className="privacy-inline" type="button" onClick={openPrivacy}>Privacy controls</button>
             <LegalLinks />
           </div>
@@ -661,6 +665,9 @@ export default function Navigation({
               </span>
             )}
             {feedback && <p>{feedback}</p>}
+            {!suggestionsEnabled && feedback === "Automatic suggestions are off. Press Enter to search." && (
+              <div className="route-disclosure">Send partial searches to Geoapify as you type. <button className="privacy-inline" type="button" onClick={()=>{enableSuggestions();void search(text);}}>Enable suggestions</button></div>
+            )}
             {review && (
               <div className="place-info review">
                 <div>

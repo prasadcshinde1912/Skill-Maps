@@ -607,6 +607,23 @@ test("Sr. No. shorthand preserves the full address and safely broadens to a loca
   assert.equal(addressPlan("Plot 7 Sample Nagar Pune 411039").shortSuffix, false);
   assert.equal(addressPlan("House 7 Example Road London 39").shortSuffix, false);
 });
+test("missing named wasti offers only a verified parent area on submitted search", async () => {
+  const query = "Example Wasti Bhosari Pune";
+  const mapped = { name: "Bhosari", formatted: "Bhosari, Pimpri-Chinchwad, MH, India", result_type: "suburb", city: "Pimpri-Chinchwad", suburb: "Bhosari", state_code: "MH", country_code: "in", county: "Haveli Subdistrict", lat: 18.62, lon: 73.85, rank: {confidence: 1, match_type: "full_match"} };
+  assert.deepEqual(addressPlan(query).broader,["Bhosari Pune"]);
+  assert.deepEqual((await lookup("Bhosari Pune",[mapped])).map(p=>[p.name,p.precision,p.approximate]),[["Bhosari","area",true]]);
+  assert.deepEqual(await lookup("Bhosari Pune",[{...mapped,state_code:"DL"}]),[]);
+  for (const action of ["search","autocomplete"]) {
+    const calls=[];
+    const response=await run({action,text:query},url=>{
+      const text=url.searchParams.get("text");calls.push(text);
+      return Response.json({results:text===query?[]:[mapped,{...mapped,result_type:"building"}]});
+    });
+    const results=(await response.json()).results;
+    assert.deepEqual(calls,action==="search"?[query,"Bhosari Pune"]:[query]);
+    assert.deepEqual(results.map(p=>[p.name,p.precision,p.approximate]),action==="search"?[["Bhosari","area",true]]:[]);
+  }
+});
 test("identically written but distant place matches are not silently discarded", async () => {
   const first = place("Atlas Books", "Example City", { lat: 18.52, lon: 73.85 });
   const second = { ...first, lat: 18.65 };

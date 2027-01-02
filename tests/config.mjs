@@ -20,3 +20,40 @@ test("map GPU drawing buffer and retained tile levels have conservative bounds",
   assert.equal(renderPixelRatio(0),1);
   assert.equal(tileCacheZoomLevels,2);
 });
+
+
+import {suggestionPreferenceKey, suggestionsAllowed, saveSuggestions, subscribeSuggestions, suggestionsServerSnapshot} from "../src/map/suggestionPreference.ts";
+
+test("autocomplete preference is explicit, versioned, and fails closed without persistence",()=>{
+  const values=new Map();
+  globalThis.window=Object.assign(new EventTarget(),{localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}});
+  let changes=0;
+  const unsubscribe=subscribeSuggestions(()=>changes++);
+  try {
+    assert.equal(suggestionsServerSnapshot(),false);
+    assert.equal(suggestionsAllowed(),false);
+    values.set(suggestionPreferenceKey,"unrecognized");
+    assert.equal(suggestionsAllowed(),false);
+    saveSuggestions(true);
+    assert.equal(suggestionsAllowed(),true);
+    assert.deepEqual([...values],[[suggestionPreferenceKey,"enabled"]]);
+    saveSuggestions(false);
+    assert.equal(suggestionsAllowed(),false);
+    assert.equal(changes,2);
+    values.set(suggestionPreferenceKey,"enabled");
+    window.dispatchEvent(Object.assign(new Event("storage"),{key:suggestionPreferenceKey}));
+    assert.equal(changes,3);
+    assert.equal(suggestionsAllowed(),true);
+    values.clear();
+    window.dispatchEvent(Object.assign(new Event("storage"),{key:null}));
+    assert.equal(changes,4);
+    assert.equal(suggestionsAllowed(),false);
+    const storage=window.localStorage;
+    Object.defineProperty(window,"localStorage",{configurable:true,get(){throw Error("blocked")}});
+    assert.equal(suggestionsAllowed(),false);
+    saveSuggestions(true);assert.equal(suggestionsAllowed(),true);
+    saveSuggestions(false);assert.equal(suggestionsAllowed(),false);
+    Object.defineProperty(window,"localStorage",{configurable:true,value:storage});
+    saveSuggestions(false);
+  } finally {unsubscribe();delete globalThis.window;}
+});

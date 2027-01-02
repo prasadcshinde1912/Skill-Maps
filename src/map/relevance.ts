@@ -126,6 +126,13 @@ function evaluate(item: Candidate, query: string[], autocomplete: boolean) {
       item.postcode,
     ].join(" "),
   );
+  // PCMC is in Pune district, but providers often return its municipality
+  // instead of the district. Use this verified context for ranking only;
+  // never change the provider's label, coordinates or precision.
+  // Source: https://www.pcmcindia.gov.in/pdf/Combined_Volume_I.pdf#page=19
+  if (item.country_code?.toLowerCase() === "in" &&
+      ["mh", "maharashtra"].includes((item.state_code || item.state || "").toLowerCase()) &&
+      tokens(item.city || "").join(" ") === "pimpri chinchwad") locality.push("pune");
   const secondary = tokens(item.address_line2 || address);
   const street = tokens([item.housenumber, item.street].join(" "));
   const numeric = query.some((t) => /\p{N}/u.test(t));
@@ -288,7 +295,7 @@ function addressMatch(
   fallback: boolean,
 ) {
   const area = areas.has(item.result_type ?? "");
-  if (fallback && plan.shortSuffix && !area) return;
+  if (fallback && (plan.shortSuffix || plan.localityFallback) && !area) return;
   if (plan.pin) {
     const postcode = normalizeAddress(item.postcode || "");
     if (postcode !== plan.pin) return;

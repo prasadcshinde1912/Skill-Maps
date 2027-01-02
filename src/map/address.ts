@@ -73,7 +73,13 @@ export function addressPlan(input: string) {
   }));
   const bare = /^(\d+[a-z]?(?:[\/-][a-z0-9]+)*)\b/i.exec(text)?.[1];
   if (bare && bare !== pin) numbers.unshift({ kind: "house", number: bare.toLowerCase() });
-  const detailed = !!numbers.length || context.test(text) || !!pin;
+  // A named wasti/vasti followed by a parent locality and city may be missing
+  // from the provider. Broaden only on explicit submitted searches and never
+  // guess a building or treat the parent locality as the original place.
+  const suffix = text.match(/\b(?:wasti|vasti)\s*,?\s+([\p{L}\p{M}]+(?:[ ,]+[\p{L}\p{M}]+)+)$/iu)?.[1];
+  const localityFallback = !numbers.length && !pin && !!suffix &&
+    !/\b(?:road|street|lane|station|school|hospital|college|shop|temple|park)\b/i.test(suffix);
+  const detailed = !!numbers.length || context.test(text) || !!pin || localityFallback;
   // Indian-style addresses sometimes end in a two-digit locality/postal
   // shorthand. Keep it in the full query; it is NOT a six-digit PIN.
   // Drop it only from explicit broad searches of numbered, locality-marked
@@ -126,6 +132,7 @@ export function addressPlan(input: string) {
     if (pin) add(pin);
     else if (chunks.length >= 2) add(chunks.at(-1)!);
   }
-  return { text, pin, numbers, detailed, shortSuffix, broader: broader.slice(0, 2) };
+  if (localityFallback && suffix) add(suffix);
+  return { text, pin, numbers, detailed, shortSuffix, localityFallback, broader: broader.slice(0, 2) };
 }
 export type AddressPlan = ReturnType<typeof addressPlan>;

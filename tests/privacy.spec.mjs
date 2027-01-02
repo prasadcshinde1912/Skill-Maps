@@ -100,6 +100,7 @@ for (const width of [1280,375]) {
   test("optional suggestions default off and withdrawal cancels late results " + width, async ({page}) => {
     await page.setViewportSize({width,height:780});
     const requests=[];
+    await page.route("https://tiles.openfreemap.org/**",route=>route.fulfill({json:{version:8,sources:{},layers:[{id:"background",type:"background",paint:{"background-color":"#dddddd"}}]}}));
     await page.addInitScript(()=>{
       const fetchOriginal=window.fetch.bind(window);
       window.suggestionAborts=0;
@@ -127,10 +128,18 @@ for (const width of [1280,375]) {
     const dialog=page.getByRole("dialog",{name:"Map privacy controls"});
     const toggle=dialog.getByRole("checkbox",{name:/Automatic search suggestions/});
     await expect(toggle).not.toBeChecked();
-    await toggle.check();
+    await btn(dialog,"Done").click();
+    await input.fill("Enable fixture");
+    await expect(btn(page,"Enable suggestions")).toBeVisible();
+    await btn(page,"Enable suggestions").click();
+    await expect(page.getByRole("option")).toContainText("Enable fixture");
+    await page.reload();
+    await btn(page,"Map privacy controls").click();
+    await expect(toggle).toBeChecked();
     await btn(dialog,"Done").click();
     await input.fill("Slow fixture");
-    await expect.poll(()=>requests.at(-1)?.action).toBe("autocomplete");
+    await expect.poll(()=>requests.at(-1)?.text).toBe("Slow fixture");
+    expect(requests.at(-1)?.action).toBe("autocomplete");
     await btn(page,"Map privacy controls").click();
     await toggle.uncheck();
     await btn(dialog,"Done").click();
