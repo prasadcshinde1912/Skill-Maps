@@ -171,7 +171,9 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
   if (!key?.trim()) return reply({ error: "unconfigured" }, 503);
   url.searchParams.set("apiKey", key.trim());
   try {
-    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(10000)]);
+    // Leave time for a cold quota connection without removing the upstream
+    // deadline. Aborts still prevent dispatch after a delayed reservation.
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(15000)]);
     async function lookup() {
       if (plan?.pin && url.searchParams.get("text") === plan.pin) {
         url.searchParams.set("type", "postcode");
@@ -187,7 +189,8 @@ export async function navigate(req: Request, key: string | undefined, reserve: R
         return reply({}, 503);
       }
       signal.throwIfAborted();
-      const response = await transport(new URL(url), { signal, cache: "no-store", redirect: "error" });
+      const providerSignal = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+      const response = await transport(new URL(url), { signal: providerSignal, cache: "no-store", redirect: "error" });
       if (!response.ok) {
         await response.body?.cancel();
         return reply({}, response.status === 429 ? 429 : 502);

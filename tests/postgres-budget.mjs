@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { postgresBudget, budgetConnection } from "../src/map/postgresBudget.ts";
+import { postgresBudget, budgetConnection, POSTGRES_BUDGET_DEADLINE_MS } from "../src/map/postgresBudget.ts";
+import { navigate } from "../src/map/navigation.ts";
 
 test("standalone PostgreSQL reserve and settle are bounded, persistent, scope-isolated and fail closed", async t => {
   const client = new PGlite();
@@ -114,4 +115,48 @@ test("actual standalone Node admission refuses missing PostgreSQL config before 
     assert.equal(output.trim(),"503 0");
     assert.equal(existsSync(join(dir,".navigation.db")),false);
   }
+});
+
+test("cold PostgreSQL reservation can wake before one provider dispatch", async () => {
+  let reservations=0, providerCalls=0;
+  const reserve=postgresBudget(async()=>{
+    reservations++;
+    await new Promise(resolve=>setTimeout(resolve,2200));
+    return {rows:[{ticket:"550e8400-e29b-41d4-a716-446655440000"}]};
+  });
+  const result=await navigate(new Request("https://fixture.invalid/api/navigation",{
+    method:"POST",headers:{host:"fixture.invalid",origin:"https://fixture.invalid","content-type":"application/json"},
+    body:JSON.stringify({action:"search",text:"Pune"})
+  }),"fixture",routing=>reserve("navigation",routing),async()=>{
+    providerCalls++;
+    return Response.json({results:[{formatted:"Pune",lat:18.52,lon:73.85}]});
+  });
+  assert.equal(result.status,200);
+  assert.equal(reservations,1);
+  assert.equal(providerCalls,1);
+});
+
+test("quota deadline fails closed without retry or upstream dispatch", async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let reservations=0, providerCalls=0, resolveLate;
+  const reserve=postgresBudget(()=>{
+    reservations++;
+    return new Promise(resolve=>{resolveLate=resolve});
+  });
+  const pending=navigate(new Request("https://fixture.invalid/api/navigation",{
+    method:"POST",headers:{host:"fixture.invalid",origin:"https://fixture.invalid","content-type":"application/json"},
+    body:JSON.stringify({action:"search",text:"Pune"})
+  }),"fixture",routing=>reserve("navigation",routing),async()=>{
+    providerCalls++;
+    throw Error("must not dispatch");
+  });
+  // Read the body and enter the quota call before moving the fake clock.
+  for(let i=0; i<10 && !resolveLate; i++) await new Promise(setImmediate);
+  assert.equal(reservations,1);
+  t.mock.timers.tick(POSTGRES_BUDGET_DEADLINE_MS);
+  assert.equal((await pending).status,503);
+  resolveLate({rows:[{ticket:"550e8400-e29b-41d4-a716-446655440000"}]});
+  await Promise.resolve();
+  assert.equal(reservations,1);
+  assert.equal(providerCalls,0);
 });

@@ -4,11 +4,16 @@ import { maxRouteMeters } from "./ledger.ts";
 
 type Query = (statement: string, args: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// Free PostgreSQL computes can take several seconds to wake. Allow a bounded
+// connection wait, while retaining short SQL execution limits and fail-closed
+// behavior if an operation's outcome is uncertain. No keepalive or retry.
+export const POSTGRES_BUDGET_DEADLINE_MS = 8000;
+const CONNECTION_TIMEOUT_MS = 6000;
 async function bounded<T>(call: Promise<T>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([call, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Error("Budget timeout")), 2000);
+      timer = setTimeout(() => reject(Error("Budget timeout")), POSTGRES_BUDGET_DEADLINE_MS);
     })]);
   } finally { clearTimeout(timer); }
 }
@@ -56,7 +61,7 @@ export function openPostgresBudget(raw: string | undefined, accountUrl?: string)
     enableChannelBinding: true,
     max:2,
     idleTimeoutMillis:10000,
-    connectionTimeoutMillis:1500,
+    connectionTimeoutMillis:CONNECTION_TIMEOUT_MS,
     statement_timeout:1500,
     query_timeout:1800,
     allowExitOnIdle:true,

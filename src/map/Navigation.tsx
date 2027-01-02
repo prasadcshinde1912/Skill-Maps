@@ -96,6 +96,7 @@ export async function request<T>(body: object, signal: AbortSignal): Promise<T> 
     if (data.error === "unconfigured")
       throw new Error("Geoapify isn’t configured. You can still use coordinates or a DIGIPIN.");
     if (response.status === 429) throw new Error("Request limit reached. Try again later.");
+    if (response.status === 503) throw new Error("Search or directions are temporarily unavailable. Wait a few seconds and try again.");
     if (data.error === "missing") throw new Error("No route found. Try another mode.");
     throw new Error("Service unavailable. Try again later.");
   }
