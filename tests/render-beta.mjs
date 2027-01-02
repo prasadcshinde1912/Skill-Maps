@@ -19,6 +19,12 @@ test("account and provider beta each require separate deliberate configuration",
   assert.equal(validateBeta(accounts).account,true);
   assert.throws(()=>validateBeta({...accounts,BETTER_AUTH_URL:"https://different.onrender.com"}));
   assert.throws(()=>validateBeta({...accounts,RESEND_API_KEY:"fixture"}));
+  const oauth={...accounts,GOOGLE_CLIENT_ID:"test.apps.googleusercontent.com",GOOGLE_CLIENT_SECRET:["synthetic","fixture"].join("_")};
+  assert.throws(()=>validateBeta(oauth));
+  assert.throws(()=>validateBeta({...oauth,SKILLMAP_GOOGLE_TEST_EMAILS:"*"}));
+  assert.throws(()=>validateBeta({...accounts,SKILLMAP_GOOGLE_TEST_EMAILS:"tester@example.invalid"}));
+  assert.throws(()=>validateBeta({...preview,SKILLMAP_GOOGLE_TEST_EMAILS:"tester@example.invalid"}));
+  assert.equal(validateBeta({...oauth,SKILLMAP_GOOGLE_TEST_EMAILS:"tester@example.invalid"}).account,true);
   const provider={...preview,SKILLMAP_BETA_ALLOW_PROVIDER:"1",GEOAPIFY_API_KEY:"fixture",
     SKILLMAP_BUDGET_DATABASE_URL:database};
   assert.equal(validateBeta(provider).provider,true);

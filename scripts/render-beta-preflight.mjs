@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { googleTestEmails } from "../src/auth/google-beta.ts";
 
 const fail = (reason) => { throw Error(reason); };
 function database(value) {
@@ -37,8 +38,12 @@ export function validateBeta(env) {
     if ((!!env.RESEND_API_KEY !== !!env.EMAIL_FROM) ||
         (!!env.GOOGLE_CLIENT_ID !== !!env.GOOGLE_CLIENT_SECRET))
       fail("Configure approved mail or OAuth credentials together");
+    if (env.GOOGLE_CLIENT_ID && !googleTestEmails(env.SKILLMAP_GOOGLE_TEST_EMAILS))
+      fail("Google beta requires a valid explicit test-email allowlist");
+    if (!env.GOOGLE_CLIENT_ID && env.SKILLMAP_GOOGLE_TEST_EMAILS)
+      fail("Google test allowlist requires OAuth credentials");
   } else if (["DATABASE_URL","BETTER_AUTH_URL","BETTER_AUTH_SECRET","RESEND_API_KEY","EMAIL_FROM",
-              "GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"].some(k=>!!env[k]))
+              "GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","SKILLMAP_GOOGLE_TEST_EMAILS"].some(k=>!!env[k]))
     fail("Guest beta must not inherit account credentials");
   if (provider) {
     if (!env.GEOAPIFY_API_KEY?.trim() || !database(env.SKILLMAP_BUDGET_DATABASE_URL))

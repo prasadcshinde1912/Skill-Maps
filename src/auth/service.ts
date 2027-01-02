@@ -6,6 +6,7 @@ import {and,eq} from "drizzle-orm";
 import * as schema from "../db/schema.ts";
 import type {Config} from "./config.ts";
 import type {Send} from "./mail.ts";
+import {verifyGoogleIdentity} from "./google-beta.ts";
 
 type Database = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
 
@@ -31,10 +32,9 @@ export function createService(db:Database, config:Config, send:Send) {
       encryptOAuthTokens:true,storeStateStrategy:"database",updateAccountOnSignIn:false,
     },
     socialProviders:config.google ? {google:{
-      ...config.google,requireEmailVerification:true,
+      clientId:config.google.clientId,clientSecret:config.google.clientSecret,requireEmailVerification:true,
       mapProfileToUser(profile) {
-        if(profile.email_verified!==true) throw Error("Provider email unverified");
-        return {emailVerified:true};
+        return verifyGoogleIdentity(profile,config.google!.allowedEmails);
       },
     }} : {},
     emailAndPassword:{

@@ -13,6 +13,7 @@ import {accountDeletion} from "../src/auth/deletion.ts";
 import {postgresLimiter} from "../src/auth/limits.ts";
 import {favorites} from "../src/saved/gateway.ts";
 import {deliver} from "../src/auth/mail.ts";
+import {verifyGoogleIdentity,googleTestEmails} from "../src/auth/google-beta.ts";
 
 // In-memory fixtures only. No TCP connection, OAuth exchange or email delivery.
 const origin="http://localhost:3000";
@@ -50,6 +51,35 @@ test("configuration isolation and endpoint policy",async()=>{
   const unverified=gateway(config,()=>({handler:async()=>Response.json({
     user:{id:"a",emailVerified:false},session:{userId:"a",expiresAt:new Date(Date.now()+60000)}})}));
   assert.equal((await call(unverified,"update-user",{name:"Test"})).status,403);
+});
+
+test("Google beta only admits verified exact allowlisted identities", async t=>{
+  const beta={...env,SKILLMAP_BETA_ALLOW_ACCOUNTS:"1",EMAIL_FROM:""};
+  for(const input of [undefined,"","*","@example.invalid","tester@example.invalid,","not-an-email",
+    Array.from({length:21},(_,i)=>`test${i}@example.invalid`).join(",")]){
+    assert.equal(googleTestEmails(input),null);
+    assert.equal(readiness(configuration({...beta,SKILLMAP_GOOGLE_TEST_EMAILS:input})).google,false);
+  }
+  const fixture=configuration({...beta,SKILLMAP_GOOGLE_TEST_EMAILS:" Tester@example.invalid , TESTER@example.invalid "});
+  assert.equal(readiness(fixture).google,true);
+  assert.equal(readiness(fixture).signup,false);
+  assert.deepEqual(fixture.google.allowedEmails,["tester@example.invalid"]);
+  const allowed={email:"TESTER@example.invalid",email_verified:true};
+  assert.deepEqual(verifyGoogleIdentity(allowed,fixture.google.allowedEmails),{emailVerified:true});
+  for(const profile of [{...allowed,email_verified:false},{...allowed,email_verified:"true"},
+    {...allowed,email:"other@example.invalid"},{...allowed,email:"tester+alias@example.invalid"},
+    {...allowed,email:"tester@example.invalid.attacker.invalid"},{email_verified:true}])
+    assert.throws(()=>verifyGoogleIdentity(profile,fixture.google.allowedEmails));
+  const client=new PGlite();
+  t.after(()=>client.close());
+  const db=drizzle(client,{schema});
+  await migrate(db,{migrationsFolder:"./drizzle"});
+  const service=createService(db,fixture,async()=>{throw Error("No email allowed");});
+  // Exercise the exact mapping callback registered on the real Better Auth provider.
+  const mapper=service.options.socialProviders.google.mapProfileToUser;
+  assert.deepEqual(mapper(allowed),{emailVerified:true});
+  assert.throws(()=>mapper({...allowed,email:"other@example.invalid"}));
+  assert.equal((await db.select().from(schema.user)).length,0);
 });
 
 test("Resend outcomes are distinguished without network",async t=>{

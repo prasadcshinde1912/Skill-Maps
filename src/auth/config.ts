@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { googleTestEmails } from "./google-beta.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -24,8 +25,11 @@ export function configuration(env: Env) {
   const core = origin && database && secret && secret.trim()===secret && secret.length>=32 &&
     new Set(secret).size >= 12 ? {origin, database, secret} : null;
   const clientId=env.GOOGLE_CLIENT_ID, clientSecret=env.GOOGLE_CLIENT_SECRET;
+  const restrictGoogle = env.SKILLMAP_BETA_ALLOW_ACCOUNTS === "1" || !!env.SKILLMAP_GOOGLE_TEST_EMAILS;
+  const allowedEmails = restrictGoogle ? googleTestEmails(env.SKILLMAP_GOOGLE_TEST_EMAILS) : null;
   const google = clientId && /^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId) &&
-    clientSecret && /^[\w-]{16,}$/.test(clientSecret) ? {clientId,clientSecret} : null;
+    clientSecret && /^[\w-]{16,}$/.test(clientSecret) && (!restrictGoogle || allowedEmails)
+      ? {clientId,clientSecret,allowedEmails} : null;
   const key=env.RESEND_API_KEY, from=env.EMAIL_FROM;
   const mail = key && /^re_[\w-]{16,}$/.test(key) && from && z.email().safeParse(from).success ?
     {key,from} : null;
