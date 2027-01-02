@@ -24,14 +24,14 @@ test("map GPU drawing buffer and retained tile levels have conservative bounds",
 
 import {suggestionPreferenceKey, suggestionsAllowed, saveSuggestions, subscribeSuggestions, suggestionsServerSnapshot} from "../src/map/suggestionPreference.ts";
 
-test("autocomplete preference is explicit, versioned, and fails closed without persistence",()=>{
+test("autocomplete defaults on while preserving explicit opt-outs and failing closed if storage is blocked",()=>{
   const values=new Map();
   globalThis.window=Object.assign(new EventTarget(),{localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}});
   let changes=0;
   const unsubscribe=subscribeSuggestions(()=>changes++);
   try {
-    assert.equal(suggestionsServerSnapshot(),false);
-    assert.equal(suggestionsAllowed(),false);
+    assert.equal(suggestionsServerSnapshot(),true);
+    assert.equal(suggestionsAllowed(),true);
     values.set(suggestionPreferenceKey,"unrecognized");
     assert.equal(suggestionsAllowed(),false);
     saveSuggestions(true);
@@ -47,7 +47,7 @@ test("autocomplete preference is explicit, versioned, and fails closed without p
     values.clear();
     window.dispatchEvent(Object.assign(new Event("storage"),{key:null}));
     assert.equal(changes,4);
-    assert.equal(suggestionsAllowed(),false);
+    assert.equal(suggestionsAllowed(),true);
     const storage=window.localStorage;
     Object.defineProperty(window,"localStorage",{configurable:true,get(){throw Error("blocked")}});
     assert.equal(suggestionsAllowed(),false);

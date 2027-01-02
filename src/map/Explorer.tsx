@@ -189,7 +189,7 @@ export default function Explorer() {
   return <main data-theme={dark?"dark":"light"} className="relative isolate overflow-hidden" aria-label={appName}>
     <div className="absolute inset-0" ref={host}/>
     {live&&<Live key={live.trip?"guidance":"location"} engine={engine} trip={live.trip} stop={message=>{setLive(null);setNotice(message??"")}}/>}
-    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} suggestionsEnabled={suggestionsEnabled} enableSuggestions={()=>changeSuggestions(true)} openPrivacy={()=>privacy.current?.showModal()} home={()=>{
+    {!live?.trip&&<Navigation navigate={(destination,mode,optimization)=>{propose({destination,mode,optimization});dialog.current?.showModal()}} save={openDrawer} ref={nav} engine={engine} clear={clear} suggestionsEnabled={suggestionsEnabled} openPrivacy={()=>privacy.current?.showModal()} home={()=>{
       clear();
       engine.current?.map.flyTo({center:initial,zoom:12.5,bearing:0,duration:1000});
     }}/>}
@@ -255,7 +255,7 @@ export default function Explorer() {
       <Shield size={30}/><h2 id="map-privacy-title">Map privacy controls</h2>
       <section>
         <label className="privacy-toggle">
-          <span><strong>Automatic search suggestions</strong><small>Off until you enable it. When on, partial address text is sent to Geoapify while you type.</small></span>
+          <span><strong>Automatic search suggestions</strong><small>On by default. Partial address text is sent to Geoapify while you type. Turn off if you prefer submitted searches only.</small></span>
           <input type="checkbox" checked={suggestionsEnabled} onChange={e=>changeSuggestions(e.target.checked)}/>
         </label>
         <p>Press Enter or Search to submit a place name. Coordinates and complete DIGIPINs are processed locally. Your choice is remembered in this browser when storage is available. You can turn it off at any time.</p>

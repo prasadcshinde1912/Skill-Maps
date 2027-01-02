@@ -19,10 +19,10 @@ export default function Privacy() {
                 considerably.
               </p>
               <p>
-                Automatic search suggestions are off by default. When you turn them on in Map privacy controls,
+                Automatic search suggestions are on by default. Unless you turn them off in Map privacy controls,
                 SkillMap sends partial place and address text to Geoapify after you pause typing, starting at
                 three characters. Pressing Enter or Search submits your query and may trigger broader searches.
-                Turn off suggestions at any time. The browser stores only your opt-in or opt-out choice, not your search text,
+                Turn off suggestions at any time. The browser stores only your preference, not your search text,
                 and remembers it on reload when storage is available. Avoid entering private details.
                 You can drop a pin instead.
               </p>

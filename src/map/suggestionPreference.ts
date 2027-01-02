@@ -1,11 +1,14 @@
-// Version the opt-in so a future change in the provider or purpose can require consent again.
+// Scope the stored preference to this provider; never override a previous opt-out.
 export const suggestionPreferenceKey = "skillmap:autocomplete:geoapify:v1";
 const changed = "skillmap:autocomplete-changed";
 let sessionChoice: boolean | undefined;
 
 export function suggestionsAllowed(): boolean {
   if (sessionChoice !== undefined) return sessionChoice;
-  try { return window.localStorage.getItem(suggestionPreferenceKey) === "enabled"; }
+  try {
+    const choice = window.localStorage.getItem(suggestionPreferenceKey);
+    return choice === null || choice === "enabled";
+  }
   catch { return false; }
 }
 
@@ -20,7 +23,7 @@ export function saveSuggestions(enabled: boolean) {
   window.dispatchEvent(new Event(changed));
 }
 
-export const suggestionsServerSnapshot = () => false;
+export const suggestionsServerSnapshot = () => true;
 export function subscribeSuggestions(update: () => void) {
   const storage = (event: StorageEvent) => {
     if (event.key === suggestionPreferenceKey || event.key === null) {

@@ -97,7 +97,7 @@ test("permission links preserve the map and never grant access", async ({ page }
 
 
 for (const width of [1280,375]) {
-  test("optional suggestions default off and withdrawal cancels late results " + width, async ({page}) => {
+  test("automatic suggestions default on and withdrawal cancels late results " + width, async ({page}) => {
     await page.setViewportSize({width,height:780});
     const requests=[];
     await page.route("https://tiles.openfreemap.org/**",route=>route.fulfill({json:{version:8,sources:{},layers:[{id:"background",type:"background",paint:{"background-color":"#dddddd"}}]}}));
@@ -117,24 +117,16 @@ for (const width of [1280,375]) {
     });
     await page.goto(base);
     const input=page.getByRole("combobox");
-    await input.fill("Private draft");
-    await expect(page.getByText(/Automatic suggestions are off. Press Enter to search./).last()).toBeVisible();
-    await page.waitForTimeout(700);
+    await expect(page.getByText(/Automatic suggestions send partial searches to Geoapify as you type/)).toBeVisible();
+    await expect(btn(page,"Enable suggestions")).toHaveCount(0);
     expect(requests).toEqual([]);
-    await input.press("Enter");
-    await expect(page.getByRole("option")).toContainText("Private draft");
-    expect(requests.map(r=>r.action)).toEqual(["search"]);
+    await input.fill("Public landmark");
+    await expect(page.getByRole("option")).toContainText("Public landmark");
+    expect(requests.map(r=>r.action)).toEqual(["autocomplete"]);
+    await page.reload();
     await btn(page,"Map privacy controls").click();
     const dialog=page.getByRole("dialog",{name:"Map privacy controls"});
     const toggle=dialog.getByRole("checkbox",{name:/Automatic search suggestions/});
-    await expect(toggle).not.toBeChecked();
-    await btn(dialog,"Done").click();
-    await input.fill("Enable fixture");
-    await expect(btn(page,"Enable suggestions")).toBeVisible();
-    await btn(page,"Enable suggestions").click();
-    await expect(page.getByRole("option")).toContainText("Enable fixture");
-    await page.reload();
-    await btn(page,"Map privacy controls").click();
     await expect(toggle).toBeChecked();
     await btn(dialog,"Done").click();
     await input.fill("Slow fixture");
@@ -156,6 +148,14 @@ for (const width of [1280,375]) {
     await page.reload();
     await btn(page,"Map privacy controls").click();
     await expect(toggle).not.toBeChecked();
+    await btn(dialog,"Done").click();
+    await input.fill("Private draft");
+    await expect(page.getByText(/Automatic suggestions are off. Press Enter to search./).last()).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(requests.length).toBe(count);
+    await input.press("Enter");
+    await expect(page.getByRole("option")).toContainText("Private draft");
+    expect(requests.at(-1)?.action).toBe("search");
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   });
 }
